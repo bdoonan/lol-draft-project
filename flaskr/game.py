@@ -98,7 +98,7 @@ def event_label(tournament):
 
 
 #rough order events happen in a season, used to sort the event picker
-SEASON_ORDER = ('Winter', 'Cup', 'First', 'Spring', 'Road', 'MSI', 'Summer', 'Season', 'Regional', 'Worlds')
+SEASON_ORDER = ('Winter', 'Versus', 'Lock', 'Cup', 'First','Spring', 'Road', 'MSI', 'Summer', 'Season', 'Regional', 'Worlds')
 
 
 def event_order(tournament):
@@ -152,6 +152,22 @@ def youtube_id(url):
             return parse_qs(parsed.query).get('v', [None])[0]
         if path.startswith(('/live/', '/shorts/', '/embed/')):
             return path.split('/')[2] or None
+    return None
+
+
+#sites that still host old vods youtube doesn't have, shown as a plain link since they can't be embedded.
+#twitch and the old leaguepedia/tencent/longzhu/plu links are all dead so they stay "no vod"
+EXTERNAL_VOD_SITES = {'archive.org': 'archive.org', 'bilibili.com': 'Bilibili', 'game.naver.com': 'Naver'}
+
+
+def external_vod_site(url):
+    """the display name of a supported non-youtube vod site, or None"""
+    if not url or url == '0':
+        return None
+    host = urlparse(url).hostname or ''
+    for domain, name in EXTERNAL_VOD_SITES.items():
+        if host == domain or host.endswith('.' + domain):
+            return name
     return None
 
 

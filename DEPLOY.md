@@ -42,7 +42,7 @@ The live site only reads `test.db`. Every player's progress is in their session 
 
 On your own machine (needs `pip install -r requirements-scripts.txt`):
 ```
-python flaskr/scraper.py        # after adding the new tournaments to flaskr/tournaments.py
+python -m flaskr.scraper 2027   # after adding the new tournaments to flaskr/tournaments.py (--dry-run to preview)
 python -m flaskr.draftorder     # pick order for the new games
 python -m flaskr.logos          # logos for any new teams
 python -m pytest tests
@@ -62,6 +62,7 @@ Analytics use [GoatCounter](https://www.goatcounter.com). It's free for non-comm
 | `finish-<game>-won-<n>` / `finish-<game>-lost` | the guess that ends a game, with attempts used |
 | `hint-<game>-blue` / `hint-<game>-red` | a hint is used |
 | `vod-play-<game>` / `vod-youtube-<game>` | the VOD thumbnail or the YouTube link is clicked |
+| `vod-external-<game>` | a link to a non-YouTube VOD (archive.org, Bilibili, Naver) is clicked |
 
 Ad blockers stop the script for some visitors, so the numbers are a lower bound.
 

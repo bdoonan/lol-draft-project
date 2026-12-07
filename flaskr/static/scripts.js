@@ -250,16 +250,23 @@
     startCountdown(state.nextReset, state.serverNow);
   }
 
-  //shows a thumbnail first and only loads youtube's player when clicked,
-  //with a direct youtube link underneath in case the embedded player refuses to play
+  //youtube vods show a thumbnail first and only load youtube's player when clicked,
+  //with a direct link underneath in case the embedded player refuses to play.
+  //vods on other sites (archive.org, bilibili, naver) can't be embedded so they only get the link
   function renderVod(result) {
     const box = $('vod-embed');
-    if (box.childElementCount) return;
+    if (box.childElementCount || box.textContent) return;
     $('vod').hidden = false;
     const vod = result.vod;
     if (!vod) {
       box.classList.add('vod-none');
       box.textContent = 'No VOD available for this match';
+      return;
+    }
+    if (!vod.embed) {
+      box.classList.add('vod-none');
+      box.textContent = 'This VOD isn\'t on YouTube, it opens on ' + vod.site + ' in a new tab';
+      showVodLink(vod);
       return;
     }
     const play = document.createElement('button');
@@ -277,14 +284,19 @@
       box.replaceChildren(iframe);
     });
     box.append(play);
+    showVodLink(vod);
+  }
 
+  function showVodLink(vod) {
     const link = $('vod-watch');
     link.href = vod.watch;
-    link.addEventListener('click', () => track('vod-youtube-' + state.slug, state.name + ' VOD on YouTube'));
+    const site = vod.site || 'YouTube';
+    const key = site === 'YouTube' ? 'youtube' : 'external';
+    link.addEventListener('click', () => track('vod-' + key + '-' + state.slug, state.name + ' VOD on ' + site));
     const s = vod.start;
     const at = s ? ' (starts at ' + Math.floor(s / 3600) + ':' + String(Math.floor(s / 60) % 60).padStart(2, '0') +
       ':' + String(s % 60).padStart(2, '0') + ')' : '';
-    link.textContent = 'Watch on YouTube ↗' + at;
+    link.textContent = 'Watch on ' + site + ' ↗' + at;
     link.hidden = false;
   }
 

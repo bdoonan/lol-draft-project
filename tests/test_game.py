@@ -7,7 +7,7 @@ import pytest
 
 from flaskr import create_app
 from flaskr.game import (
-    EPOCH, GAMES, daily_game_id, parse_tournament, side_feedback, team_slug, vod_start, year_feedback,
+    EPOCH, GAMES, daily_game_id, external_vod_site, parse_tournament, side_feedback, team_slug, vod_start, year_feedback,
     youtube_id
 )
 
@@ -113,6 +113,10 @@ def test_youtube_links():
     assert youtube_id('http://www.youtube.com/watch?v=Y_Uq022i2bQ&list=UUvq') == 'Y_Uq022i2bQ'
     assert youtube_id('http://www.twitch.tv/ongamenet/b/1?t=2h') is None
     assert youtube_id('0') is None and youtube_id('') is None
+    assert external_vod_site('https://archive.org/download/a/b.mp4') == 'archive.org'
+    assert external_vod_site('https://ia800.us.archive.org/a/b.mp4') == 'archive.org'
+    assert external_vod_site('https://notarchive.org/x') is None
+    assert external_vod_site('0') is None and external_vod_site('http://www.twitch.tv/x') is None
 
 
 def test_vod_info_checks_youtube_once(app, monkeypatch):
@@ -135,6 +139,14 @@ def test_vod_info_checks_youtube_once(app, monkeypatch):
         assert views.vod_info('https://youtu.be/offline') is not None
         views.vod_info('https://youtu.be/offline')
         assert views.vod_info('http://www.twitch.tv/x/b/1') is None and views.vod_info('0') is None
+        #other sites that still host old vods are a plain link, without asking youtube
+        archive = 'https://archive.org/download/OGNWinter13-14/x.mp4#t=1550'
+        assert views.vod_info(archive) == {'watch': archive, 'site': 'archive.org', 'start': 1550}
+        assert views.vod_info('https://www.bilibili.com/video/BV1fd4y1K7Ej?p=2')['site'] == 'Bilibili'
+        assert views.vod_info('https://game.naver.com/esports/videos/55595')['site'] == 'Naver'
+        assert views.vod_info('http://v.qq.com/boke/page/x.html') is None
+        assert views.vod_info('http://vods.leaguepedia.com/?p=19291') is None
+        assert 'embed' not in views.vod_info(archive) and views.vod_info('https://youtu.be/alive')['site'] == 'YouTube'
     assert calls == ['alive', 'dead', 'offline', 'offline']
 
 

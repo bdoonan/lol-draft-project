@@ -1,370 +1,220 @@
-from bs4 import BeautifulSoup
-import requests
-import sqlite3
+#adds tournaments to the database from leaguepedia's cargo api (lol.fandom.com/api.php)
+#the match history pages it used to read are now behind a cloudflare check, the api isn't
+#run from the project root:
+#  python -m flaskr.scraper 2026            add the 2026 tournaments that aren't in the database yet
+#  python -m flaskr.scraper 2025 --fill     also add games missing from tournaments already in it
+#  python -m flaskr.scraper 2026 --dry-run  show what would be added without writing anything
+#then run python -m flaskr.draftorder and python -m flaskr.logos for the new games
+import argparse
+import json
 import os
+import re
+import sqlite3
+import sys
+import time
+import urllib.error
+import urllib.parse
 import urllib.request
-#works both as python flaskr/scraper.py and python -m flaskr.scraper
+
+#works both as python -m flaskr.scraper and python flaskr/scraper.py
 try:
-    from .tournaments import tournament_urls
+    from .tournaments import STAGES, overview_page, tournament_urls
 except ImportError:
-    from tournaments import tournament_urls
-#Only run this file once to make the databases
+    from tournaments import STAGES, overview_page, tournament_urls
 
-def makemaps(url, playermap, picksandbans, squads, vods):   
-    response = requests.get(url)
-    data = response.text
-    #path to save team images to
-    image_path = "flaskr/static/images/teams/"
-    # Parse the HTML content
-    soup = BeautifulSoup(data, 'html.parser')
-    index = -1
-    fullgame = soup.find_all('tr', class_ = ["mhgame-blue multirow-highlighter", "mhgame-red multirow-highlighter" ])
-    for full in fullgame:
-        vodFull = full.find_all('a', class_= ["external text"])
-        if len(vodFull)>0:
-            vods.append(vodFull[0]["href"])
+API = 'https://lol.fandom.com/api.php'
+HEADERS = {'User-Agent': 'lol-draftle scraper (fan project)'}
+ROOT = os.path.dirname(os.path.abspath(__file__))
+DATABASE = os.environ.get('DATABASE', os.path.join(os.path.dirname(ROOT), 'test.db'))
+ROLES = ('Top', 'Jungle', 'Mid', 'Bot', 'Support')
+PAGE_SIZE = 500
+
+
+def normalize(champ):
+    """the champion names in the database: 'Kai'Sa' -> 'kaisa', 'Nunu & Willump' -> 'nunu&willump', missing -> 'none'"""
+    champ = (champ or '').strip()
+    return champ.replace(' ', '').replace('.', '').replace("'", '').lower() if champ else 'none'
+
+
+def cargo(**params):
+    """every row of a cargo query, a page at a time, waiting out leaguepedia's rate limit"""
+    rows = []
+    while True:
+        query = dict(params, action='cargoquery', format='json', limit=PAGE_SIZE, offset=len(rows))
+        url = f'{API}?{urllib.parse.urlencode(query)}'
+        for attempt in range(6):
+            try:
+                with urllib.request.urlopen(urllib.request.Request(url, headers=HEADERS), timeout=30) as res:
+                    data = json.loads(res.read())
+            except (urllib.error.URLError, json.JSONDecodeError, TimeoutError) as e:
+                data = {'error': {'info': str(e)}}
+            if 'cargoquery' in data:
+                break
+            wait = 15 * (attempt + 1)
+            print(f'  leaguepedia: {data.get("error", {}).get("info", data)!s:.120}, retrying in {wait}s', file=sys.stderr)
+            time.sleep(wait)
         else:
-            vods.append(0)
-        players =full.find_all('a', class_ = ["catlink-players pWAG", "catlink-players pWAN", "mw-redirect", "catlink-players pWAG pWAN","catlink-players pWAG pWAN to_hasTooltip","mw-redirect to_hasTooltip","catlink-players pWAN to_hasTooltip","catlink-players pWAG to_hasTooltip"])
-        for i in range(len(players)):
-            if i%5==0:
-                index+=1
-                playermap[index] = [players[i]['title']]
-            else:
-                playermap[index].append(players[i]['title'])
-    # Extract the pick and bans and input into a hashmap
-    # Every four indexes are a new game so the index for blue_bans%4 == 0, red_bans%4 == 1, blue_picks%4 == 2, red_picks%4 == 3
-    #Use this to input in database later
-    champdata = soup.find_all('td')
-    #picksandbans={}
-    index = 0
-    index2=0
-    for champ in champdata:
-        champs =(champ.find_all('span', class_ = "sprite champion-sprite"))
-        if len(champs)>=1:
-            for i in range(len(champs)):
-                value = champs[i]['title']
-                value = str(value)
-                value = value.replace(" ", "")
-                value = value.replace(".","")
-                value = value.replace("'","")
-                value = value.lower()
-                if i ==0:
-                    picksandbans[index] = [value]
-                else:
-                    picksandbans[index].append(value)
-            index+=1
-    #We now do this for the teams that play
-    teams = soup.find_all('td', class_= "mhgame-result")
-    #squads = {}
-    index = 0
-    index2 = 0
-    for i in teams:
-        images = i.find_all('img')
-        team = (i.find_all('a', class_="to_hasTooltip"))
-        if not team:
-            team = (i.find_all('a'))
-        #make sure the component is not empty as there are some in the html file
-        if len(team)>0:
-            #download team images if the team image file does not exist
-            # if len(images)>0:
-            #    if not os.path.isfile(image_path+team[0]['title']+'.png'):
-            #        if 'https' in images[0]['src']:
-            #            urllib.request.urlretrieve(images[0]['src'],image_path+team[0]['title']+'.png')
-                       
-            #        else:
-            #            urllib.request.urlretrieve(images[0]['data-src'],image_path+team[0]['title']+'.png')
-                       
-                    
-                   
-            #get rid of the patch objects
-            if not "Patch" in team[0]['title']:
-                value = team[0]['title']
-                #site displays the two teams and the winning team
-                #we don't care about winning team, which is every third object so we do not put this in our hashmap
-                #we also increment by 1 only after the second team is inputed so we get two teams per index for every game
-                if index2%3 !=2:
-                    if index2%3 == 0:
-                        squads[index]=[value]
-                    else:
-                        squads[index].append(value)
-                        index+=1
-                index2+=1
+            raise RuntimeError('leaguepedia api kept failing')
+        batch = [r['title'] for r in data['cargoquery']]
+        rows += batch
+        if len(batch) < PAGE_SIZE:
+            return rows
+        time.sleep(1)
 
-#Now we want to input into our database
-#Since we have to update the values at different indexes for the champion picks we want to initliaze all the values first
-counter = 0
-counter2 = 0
-def makedb(tournament, playermap, picksandbans, squads, vods, index, index2):
-    top = ""
-    jg = ""
-    mid = ""
-    adc = ""
-    sup = ""
-    ban1 = ""
-    ban2 = ""
-    ban3 = ""
-    ban4 = ""
-    ban5 = ""
-    topplayer = ""
-    jgplayer = ""
-    midplayer = ""
-    adcplayer = ""
-    supplayer = ""
-    #connect to database
-    conn = sqlite3.connect("test.db")
-    cur = conn.cursor()
-    #loop through the teams hashmap and input into the game database the two teams at each index
-    playercounter = index
-    game_values = []
-    blue_values = []
-    red_values = []
-    for i in range(len(squads)):
-        #gameid = i
-        tournament = tournament
-        #print(tournament)
-        red = squads[i][1]
-        blue = squads[i][0]
-        vod = vods[i]
-        game_values.append((index, tournament, red, blue, vod))
-        blue_values.append((index, top, jg, mid, adc, sup, ban1, ban2, ban3, ban4, ban5, topplayer, jgplayer, midplayer, adcplayer, supplayer))
-        red_values.append((index, top, jg, mid, adc, sup, ban1, ban2, ban3, ban4, ban5, topplayer, jgplayer, midplayer, adcplayer, supplayer))
-        # cur.execute('''
-        #             INSERT INTO game(id, tournament, red, blue, vod) 
-        #             VALUES(?,?,?,?,?) ''', (index, tournament, red, blue, vod))
-        # conn.commit()
-        # #we also put the id values for the blue and red team tables that will be updated when we go through that hashmap
-        # cur.execute('''
-        #             INSERT INTO blueTeam(id, top, jg, mid, adc, sup, ban1, ban2, ban3, ban4, ban5, topPlayer, jgPlayer, midPlayer, adcPlayer, supPlayer)
-        #             VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ''', (index, top, jg, mid, adc, sup, ban1, ban2, ban3, ban4, ban5, topplayer, jgplayer, midplayer, adcplayer, supplayer))
-        # conn.commit()
-        # cur.execute('''
-        #             INSERT INTO redTeam(id, top, jg, mid, adc, sup, ban1, ban2, ban3, ban4, ban5, topPlayer, jgPlayer, midPlayer, adcPlayer, supPlayer)
-        #             VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ''', (index, top, jg, mid, adc, sup, ban1, ban2, ban3, ban4, ban5, topplayer, jgplayer, midplayer, adcplayer, supplayer))
-        # conn.commit()
-        index+=1
-    cur.executemany("INSERT INTO game(id, tournament, red, blue, vod) VALUES (?, ?, ?, ?, ?)", game_values)
-    conn.commit()
-    cur.executemany('''
-                     INSERT INTO blueTeam(id, top, jg, mid, adc, sup, ban1, ban2, ban3, ban4, ban5, topPlayer, jgPlayer, midPlayer, adcPlayer, supPlayer)
-                    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ''', blue_values)
-    conn.commit()
-    cur.executemany('''
-                     INSERT INTO redTeam(id, top, jg, mid, adc, sup, ban1, ban2, ban3, ban4, ban5, topPlayer, jgPlayer, midPlayer, adcPlayer, supPlayer)
-                     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ''', red_values)
-    conn.commit()
-    
-    
-    #now we loop through the champions using the mod rule discussed earlier
-    blue_players =[]
-    red_players = []
-    for i in range(len(playermap)):
-        #print (playermap[i])
-        if i%2==0:
-            topplayer = playermap[i][0]
-            jgplayer = playermap[i][1]
-            midplayer = playermap[i][2]
-            adcplayer = playermap[i][3]
-            supplayer = playermap[i][4]
 
-            blue_players.append((topplayer, jgplayer, midplayer, adcplayer, supplayer, playercounter))
-            # cur.execute('''
-            #         UPDATE blueTeam SET topPlayer= ?, jgPlayer = ?, midPlayer = ?, adcPlayer = ?, supPlayer = ? WHERE id = ?
-            #         ''', (topplayer, jgplayer, midplayer, adcplayer, supplayer, playercounter))
-            # conn.commit()
+def page_filter(url):
+    """the cargo where clause for a tournament's leaguepedia url.
+    normal urls name the overview page, the old OGN ones are a match history query (tournament name + start date)"""
+    page = overview_page(url)
+    if page:
+        return f'SG.OverviewPage="{page}"'
+    query = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
+    name = query['MHG[tournament]'][0]
+    pages = [r['page'] for r in cargo(tables='Tournaments', fields='OverviewPage=page', where=f'Name="{name}"')]
+    where = '(' + ' OR '.join(f'SG.OverviewPage="{p}"' for p in pages or [name]) + ')'
+    if 'MHG[startdate]' in query:
+        where += f' AND SG.DateTime_UTC >= "{query["MHG[startdate]"][0]}"'
+    return where
+
+
+def stage(match_id, overview):
+    """'LCK/2025 Season/Cup_Playoffs Round 1_3' -> 'Playoffs Round 1'"""
+    rest = match_id[len(overview) + 1:] if match_id.startswith(overview + '_') else match_id
+    return re.sub(r'_\d+$', '', rest)
+
+
+def fetch_games(name, url):
+    """every game of a tournament, oldest first, in the database's format"""
+    where = page_filter(url)
+    games = cargo(
+        tables='ScoreboardGames=SG,MatchScheduleGame=MSG', join_on='SG.GameId=MSG.GameId',
+        fields='SG.GameId=gid,SG.OverviewPage=page,SG.MatchId=mid,SG.DateTime_UTC=dt,SG.Team1=blue,SG.Team2=red,'
+               'SG.Team1Bans=bluebans,SG.Team2Bans=redbans,SG.VOD=sgvod,MSG.VodPB=vodpb,MSG.Vod=vod,'
+               'MSG.VodGameStart=vodstart',
+        where=where, order_by='SG.DateTime_UTC,SG.GameId')
+    allowed = STAGES.get(name)
+    if allowed:
+        games = [g for g in games if re.fullmatch(allowed, stage(g['mid'], g['page']))]
+    if not games:
+        return []
+    players = cargo(
+        tables='ScoreboardPlayers=SP,ScoreboardGames=SG', join_on='SP.GameId=SG.GameId',
+        fields='SP.GameId=gid,SP.Side=side,SP.Role=role,SP.Champion=champ,SP.Link=link',
+        where=where)
+    by_game = {}
+    for p in players:
+        by_game.setdefault(p['gid'], {})[(p['side'], p['role'])] = p
+    out = []
+    for g in games:
+        sides = {}
+        for side, bans in (('1', g['bluebans']), ('2', g['redbans'])):
+            picks = [by_game.get(g['gid'], {}).get((side, role)) for role in ROLES]
+            if not all(picks):
+                print(f'  {name}: {g["gid"]} has no full {"blue" if side == "1" else "red"} roster, skipped', file=sys.stderr)
+                break
+            ban_list = [normalize(b) for b in (bans or '').split(',')][:5]
+            sides[side] = ([normalize(p['champ']) for p in picks] + (ban_list + ['none'] * 5)[:5]
+                           + [p['link'] for p in picks])
         else:
-            topplayer = playermap[i][0]
-            jgplayer = playermap[i][1]
-            midplayer = playermap[i][2]
-            adcplayer = playermap[i][3]
-            supplayer = playermap[i][4]
-
-            red_players.append((topplayer, jgplayer, midplayer, adcplayer, supplayer, playercounter))
-            # cur.execute('''
-            #         UPDATE redTeam SET topPlayer= ?, jgPlayer = ?, midPlayer = ?, adcPlayer = ?, supPlayer = ? WHERE id = ?
-            #         ''', (topplayer, jgplayer, midplayer, adcplayer, supplayer, playercounter))
-            # conn.commit()
-            playercounter+=1
-    cur.executemany('''
-                    UPDATE blueTeam SET topPlayer= ?, jgPlayer = ?, midPlayer = ?, adcPlayer = ?, supPlayer = ? WHERE id = ?
-                    ''', blue_players)
-    conn.commit()
-    cur.executemany('''
-                    UPDATE redTeam SET topPlayer= ?, jgPlayer = ?, midPlayer = ?, adcPlayer = ?, supPlayer = ? WHERE id = ?
-                    ''', red_players)
-    conn.commit()
-
-    blue_bans = []
-    red_bans = []
-    blue_picks = []
-    red_picks =[]
-    for i in range(len(picksandbans)):
-        
-        gameid = index2
-        if i%4 == 0:
-            #these are the bluebans
-            ban1 = picksandbans[i][0]
-            ban2 = picksandbans[i][1]
-            ban3 = picksandbans[i][2]
-            if len(picksandbans[i]) == 3:
-                ban4 = "none"
-                ban5 = "none"
-            else:
-                ban4 = picksandbans[i][3]
-                ban5 = picksandbans[i][4]
-            # cur.execute('''
-            #         UPDATE blueTeam SET ban1 = ?, ban2 = ?, ban3 = ?, ban4 = ?, ban5 = ? WHERE id = ?
-            #         ''', (ban1, ban2, ban3, ban4, ban5, gameid))
-            # conn.commit()
-            blue_bans.append((ban1, ban2, ban3, ban4, ban5, gameid))
-        elif i%4 == 1:
-            #these are the red bans
-            ban1 = picksandbans[i][0]
-            ban2 = picksandbans[i][1]
-            ban3 = picksandbans[i][2]
-            if len(picksandbans[i]) == 3:
-                ban4 = "none"
-                ban5 = "none"
-            else:
-                ban4 = picksandbans[i][3]
-                ban5 = picksandbans[i][4]
-            # cur.execute('''
-            #         UPDATE redTeam SET ban1 = ?, ban2 = ?, ban3 = ?, ban4 = ?, ban5 = ? WHERE id = ?
-            #         ''', (ban1, ban2, ban3, ban4, ban5, gameid))
-            # conn.commit()
-            red_bans.append((ban1, ban2, ban3, ban4, ban5, gameid))
-        elif i%4 == 2:
-            #these are the blue picks
-            top = picksandbans[i][0]
-            jg = picksandbans[i][1]
-            mid = picksandbans[i][2]
-            adc = picksandbans[i][3]
-            sup = picksandbans[i][4]
-            # cur.execute('''
-            #         UPDATE blueTeam SET top = ?, jg = ?, mid = ?, adc = ?, sup = ? WHERE id = ?
-            #         ''', (top, jg, mid, adc, sup, gameid))
-            # conn.commit()
-            blue_picks.append((top, jg, mid, adc, sup, gameid))
-        else:
-            #these are the red picks
-            top = picksandbans[i][0]
-            jg = picksandbans[i][1]
-            mid = picksandbans[i][2]
-            adc = picksandbans[i][3]
-            sup = picksandbans[i][4]
-            # cur.execute('''
-            #         UPDATE redTeam SET top = ?, jg = ?, mid = ?, adc = ?, sup = ? WHERE id = ?
-            #         ''', (top, jg, mid, adc, sup, gameid))
-            # conn.commit()
-            red_picks.append((top, jg, mid, adc, sup, gameid))
-            index2 +=1
-
-    cur.executemany('''
-                    UPDATE blueTeam SET ban1 = ?, ban2 = ?, ban3 = ?, ban4 = ?, ban5 = ? WHERE id = ?
-                    ''', blue_bans)
-    conn.commit()
-    cur.executemany('''
-                    UPDATE redTeam SET ban1 = ?, ban2 = ?, ban3 = ?, ban4 = ?, ban5 = ? WHERE id = ?
-                    ''', red_bans)
-    conn.commit()
-    cur.executemany('''
-                    UPDATE blueTeam SET top = ?, jg = ?, mid = ?, adc = ?, sup = ? WHERE id = ?
-                    ''', blue_picks)
-    conn.commit()
-    cur.executemany('''
-                    UPDATE redTeam SET top = ?, jg = ?, mid = ?, adc = ?, sup = ? WHERE id = ?
-                    ''', red_picks)
-    conn.commit()
-    conn.close()
-#function used to populate the database with user manually inputting url and tournament name and then incrementing the counter to make sure game id is unique
-def popdata(url, tournament, counter, counter2):
-    url = url
-    picksandbans = {}
-    squads = {}
-    playermap ={}
-    vods = []
-    tournament = tournament
-    makemaps(url, playermap, picksandbans, squads, vods)
-    makedb(tournament, playermap, picksandbans, squads, vods, counter, counter2)
-    counter += len(squads)
-    counter2 = counter
-    return counter, counter2
+            #the match history's vod link (which starts at the draft) like the old scrape, then the other ones
+            vod = next((v.strip() for v in (g['sgvod'], g['vodpb'], g['vodstart'], g['vod']) if v and v.strip()), '0')
+            out.append({'gid': g['gid'], 'blue': g['blue'], 'red': g['red'], 'vod': vod,
+                        'blue_row': sides['1'], 'red_row': sides['2']})
+    return out
 
 
-# Initial database population function (now replaced by add_matches_for_year)
-def start_database():
-    """
-    Initial database population - use add_matches_for_year() instead for better control
-    """
-    print("Use add_matches_for_year(start_year, end_year) instead of this function")
-    print("Example: add_matches_for_year(2013, 2025) to populate all years")
+def draft_key(blue_champs, red_champs):
+    return frozenset(blue_champs), frozenset(red_champs)
 
 
-# url = 'https://lol.fandom.com/wiki/2017_Season_World_Championship/Main_Event/Match_History'
-# picksandbans = {}
-# squads = {}
-# playermap ={}
-# vods = []
-# tournament = '2017 MSI'
-# makemaps(url, playermap, picksandbans, squads, vods)
-# # makedb(tournament, playermap, picksandbans, squads, counter, counter2)
-# print(vods)
-print("Databases populated")
+def existing_drafts(conn, tournament):
+    """the drafts already in the database for a tournament, to skip games it already has"""
+    return {draft_key(r[0:5], r[5:10]) for r in conn.execute(
+        'SELECT b.top, b.jg, b.mid, b.adc, b.sup, r.top, r.jg, r.mid, r.adc, r.sup FROM game g '
+        'JOIN blueTeam b ON b.id = g.id JOIN redTeam r ON r.id = g.id WHERE g.tournament = ?', (tournament,))}
 
-def add_matches_for_year(start_year, end_year):
-    """
-    Add matches for a specific range of years without re-scraping everything.
-    Checks for existing matches and only adds new ones.
-    """
-    conn = sqlite3.connect("test.db")
-    cur = conn.cursor()
-    
-    # Get the current max ID to continue from
-    max_id_result = cur.execute("SELECT MAX(id) FROM game").fetchone()
-    current_max_id = max_id_result[0] if max_id_result[0] is not None else 0
-    counter = current_max_id + 1
-    counter2 = counter
-    
-    # Get existing tournaments to avoid duplicates
-    existing_tournaments = set()
-    existing_tournaments_result = cur.execute("SELECT DISTINCT tournament FROM game").fetchall()
-    for row in existing_tournaments_result:
-        existing_tournaments.add(row[0])
-    
-    print(f"Starting from ID: {counter}")
-    print(f"Existing tournaments: {len(existing_tournaments)}")
-    
-    # Build tournaments for the specified year range (the list lives in tournaments.py, shared with draftorder.py)
-    tournaments_to_add = {}
+
+def known_spellings(conn):
+    """team and player names already in the database, keyed in lower case.
+    leaguepedia's api sometimes capitalizes a name differently from the old scrape ('Dplus Kia' vs 'Dplus KIA',
+    'Imp' vs 'imp'), and two spellings of one team would show up as two teams in the guess list"""
+    names = {}
+    #oldest first so the most recent spelling wins where the database already has several
+    rows = conn.execute(
+        'SELECT g.blue, g.red, b.topPlayer, b.jgPlayer, b.midPlayer, b.adcPlayer, b.supPlayer, '
+        'r.topPlayer, r.jgPlayer, r.midPlayer, r.adcPlayer, r.supPlayer FROM game g '
+        'JOIN blueTeam b ON b.id = g.id JOIN redTeam r ON r.id = g.id ORDER BY g.id')
+    for row in rows:
+        for name in row:
+            if name:
+                names[name.lower()] = name
+    return names
+
+
+def respell(game, names):
+    """use the database's spelling of any team or player it already has"""
+    same = lambda name: names.get(name.lower(), name)
+    game['blue'], game['red'] = same(game['blue']), same(game['red'])
+    for row in (game['blue_row'], game['red_row']):
+        row[10:] = [same(p) for p in row[10:]]
+    return game
+
+
+def insert(conn, tournament, games, next_id):
+    side_sql = ('INSERT INTO {}(id, top, jg, mid, adc, sup, ban1, ban2, ban3, ban4, ban5, '
+                'topPlayer, jgPlayer, midPlayer, adcPlayer, supPlayer) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+    for offset, g in enumerate(games):
+        gid = next_id + offset
+        conn.execute('INSERT INTO game(id, tournament, red, blue, vod) VALUES (?, ?, ?, ?, ?)',
+                     (gid, tournament, g['red'], g['blue'], g['vod']))
+        conn.execute(side_sql.format('blueTeam'), (gid, *g['blue_row']))
+        conn.execute(side_sql.format('redTeam'), (gid, *g['red_row']))
+    return next_id + len(games)
+
+
+def add_matches_for_year(start_year, end_year, fill=False, dry_run=False, only=None):
+    """Add the tournaments of these years that aren't in the database.
+    fill: also add games missing from tournaments that are (matched on each side's five champions).
+    only: just these tournament names."""
+    conn = sqlite3.connect(DATABASE)
+    have = {r[0] for r in conn.execute('SELECT DISTINCT tournament FROM game')}
+    next_id = (conn.execute('SELECT MAX(id) FROM game').fetchone()[0] or 0) + 1
+    names = known_spellings(conn)
+    added = 0
     for name, url in tournament_urls(start_year, end_year).items():
-        if name not in existing_tournaments:
-            tournaments_to_add[len(tournaments_to_add)] = [url, name]
-    
-    conn.close()
-    
-    print(f"Found {len(tournaments_to_add)} new tournaments to add for years {start_year}-{end_year}")
-    
-    # Process the new tournaments
-    for i in tournaments_to_add:
-        print(f"Processing: {tournaments_to_add[i][1]}")
-        try:
-            counter, counter2 = popdata(tournaments_to_add[i][0], tournaments_to_add[i][1], counter, counter2)
-            print(f"  Added successfully. Next ID: {counter}")
-        except Exception as e:
-            print(f"  Error processing {tournaments_to_add[i][1]}: {str(e)}")
+        if only and name not in only:
             continue
-    
-    print(f"Finished adding matches for years {start_year}-{end_year}")
-    return counter, counter2
+        if name in have and not fill:
+            continue
+        try:
+            games = fetch_games(name, url)
+        except RuntimeError as e:
+            print(f'{name}: {e}, skipped')
+            continue
+        known = existing_drafts(conn, name)
+        new = [respell(g, names) for g in games if draft_key(g['blue_row'][:5], g['red_row'][:5]) not in known]
+        status = 'new tournament' if name not in have else f'{len(games) - len(new)} already in the database'
+        print(f'{name}: {len(games)} games on leaguepedia, {status}, adding {len(new)}')
+        if new and not dry_run:
+            with conn:
+                next_id = insert(conn, name, new, next_id)
+        added += len(new)
+        time.sleep(2)
+    conn.close()
+    print(f'done: {"would add" if dry_run else "added"} {added} games')
+    return added
 
-# Example usage:
-# To add all 2025 matches:
-# add_matches_for_year(2025, 2025)
 
-# To add a range of years:
-# add_matches_for_year(2024, 2025)
+def main(argv=None):
+    parser = argparse.ArgumentParser(description='Add tournaments from Leaguepedia to the database.')
+    parser.add_argument('start_year', type=int)
+    parser.add_argument('end_year', type=int, nargs='?')
+    parser.add_argument('--fill', action='store_true', help='also add games missing from tournaments already in the database')
+    parser.add_argument('--dry-run', action='store_true', help="show what would be added, don't write")
+    parser.add_argument('--only', action='append', help='only this tournament name, e.g. "2026 LCK Cup Playoffs" (repeatable)')
+    args = parser.parse_args(argv)
+    add_matches_for_year(args.start_year, args.end_year or args.start_year, args.fill, args.dry_run, args.only)
 
-# To populate the entire database from scratch:
-# add_matches_for_year(2013, 2025)
 
-
+if __name__ == '__main__':
+    main()

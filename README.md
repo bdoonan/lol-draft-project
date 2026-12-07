@@ -22,6 +22,15 @@ The game is now a single page. Guesses are sent to `/api/guess` and `/api/hint` 
 **Update: daily games per region**
 The site now opens on a home page with six daily games: LCK (with OGN), LPL, LEC, LCS (with LTA / LTA North), International (Worlds, MSI and First Stand) and Worlds only. Each game picks its own match every day. You guess the year (higher/lower arrows), then the blue side and red side teams from the teams that played in that region that year. Every game has its own 5 attempts, hints and stats, and the home page shows which games you've won, lost or started. Pages are `/play/<game>`, e.g. `/play/lck`, and the API is `/api/<game>/guess` and `/api/<game>/hint`. The game list is `GAMES` in `flaskr/game.py`.
 
+**Scraper (updated 12/2026)**
+Leaguepedia's match history pages are now behind a Cloudflare check, so `flaskr/scraper.py` reads the same data from Leaguepedia's Cargo API instead (`ScoreboardGames`, `ScoreboardPlayers` and `MatchScheduleGame`). It only uses the standard library. Run it from the project root:
+- `python -m flaskr.scraper 2026` adds the 2026 tournaments that aren't in the database yet.
+- `--fill` also adds games missing from tournaments that are already in it, e.g. ones scraped before they finished. Games are matched on the five champions each side picked, so it never duplicates a game or touches existing rows.
+- `--dry-run` prints what it would add without writing anything. `--only "2026 LCK Cup Playoffs"` limits it to one tournament.
+- `STAGES` in `flaskr/tournaments.py` keeps only the playoff games of events whose page also has a group stage (the LCK Cup and the LCS Lock-In from 2025 on).
+- A team or player whose name only differs in capitalization from one already in the database (Leaguepedia now writes `Dplus Kia`, the database has `Dplus KIA`) keeps the database's spelling, so the same team doesn't appear twice in the guess list.
+- 2025/2026 formats: the LTA (2025 only) is replaced by the LCS again in 2026 (Lock-In, Spring and Summer Playoffs), the LEC's first split is called Versus from 2026, and only the LPL still has Regional Finals.
+
 **Draft order**
 The scraped match history lists picks by role, so the order teams picked in comes from a second source. After scraping, run `python -m flaskr.draftorder`: it reads Leaguepedia's picks-and-bans data (2017 onward) and saves each game's pick order in a `pickOrder` table, matching games on the champions each side picked. Games that have it show B1–B5 / R1–R5 badges and a Draft order / Roles switch; older games keep the role layout. It skips games it has already done, so re-run it after adding tournaments. The tournament list both scripts use is in `flaskr/tournaments.py`.
 
@@ -30,3 +39,4 @@ The scraped match history lists picks by role, so the order teams picked in come
 - League logos for the home page cards: add `lck`, `lpl`, `lec`, `lcs`, `international` and `worlds` images (png, svg or webp) to `flaskr/static/images/leagues/`. A card without one just shows the name.
 - Logos are trademarks of Riot Games and the teams, used here under Riot's fan content policy for a free, non-commercial project.
 - The end screen shows the VOD as a click-to-play thumbnail with a "Watch on YouTube" link underneath. Each video is checked with YouTube once per server run, and deleted or private videos and old Twitch links show "No VOD available".
+- Some old games (mostly 2013–14 OGN and LPL) have no YouTube VOD, so they link to archive.org, Bilibili or Naver instead. These can't be embedded, so the end screen only shows a "Watch on archive.org ↗" style link. The allowed sites are `EXTERNAL_VOD_SITES` in `flaskr/game.py`; links to any other site are treated as no VOD. Unlike YouTube links, these aren't checked to see if the video still exists.

@@ -12,8 +12,8 @@ from flask import (
 from . import db
 from .game import (
     AVOID_SAME, GAMES, GAMES_BY_SLUG, HINT_AFTER, MAX_ATTEMPTS, daily_game_id, hint_index, hints_unlocked,
-    event_feedback, event_label, side_feedback, team_slug, tournament_year, vod_start, year_feedback,
-    youtube_id
+    event_feedback, event_label, external_vod_site, side_feedback, team_slug, tournament_year, vod_start,
+    year_feedback, youtube_id
 )
 
 bp = Blueprint('answer', __name__)
@@ -106,10 +106,12 @@ def _oembed_status(video_id):
 
 
 def vod_info(url):
-    """what the result screen needs to show a vod, or None if it isn't on youtube or is gone"""
+    """what the result screen needs to show a vod, or None if there isn't a working one.
+    youtube vods get the embedded player, the few other sites that still host old vods just get a link"""
     video_id = youtube_id(url)
     if not video_id:
-        return None
+        site = external_vod_site(url)
+        return {'watch': url, 'site': site, 'start': vod_start(url)} if site else None
     if video_id not in _vod_alive:
         status = _oembed_status(video_id)
         if status is None:
@@ -125,6 +127,7 @@ def _vod_dict(video_id, url):
         'embed': f'https://www.youtube-nocookie.com/embed/{video_id}?autoplay=1&start={start}',
         'watch': f'https://www.youtube.com/watch?v={video_id}&t={start}s',
         'start': start,
+        'site': 'YouTube',
     }
 
 
