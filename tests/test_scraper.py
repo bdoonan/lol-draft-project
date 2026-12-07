@@ -27,6 +27,9 @@ def test_group_stages_are_left_out():
     assert all(re.fullmatch(cup, s) for s in keep) and not any(re.fullmatch(cup, s) for s in drop)
     assert STAGES['2026 LCS Lock-In Playoffs'] == cup
     assert '2024 LCK Summer Playoffs' not in STAGES
+    lpl = STAGES['2026 LPL Summer Playoffs']
+    assert all(re.fullmatch(lpl, s) for s in ('Round 1', 'Round 4', 'Finals'))
+    assert not any(re.fullmatch(lpl, s) for s in ('Play-In', 'Play-In Round 2', "Knight's Road"))
 
 
 def test_2025_and_2026_formats():

@@ -5,8 +5,14 @@
 #a stage is the part of a game's MatchId between the page and the match number,
 #e.g. 'LCK/2025 Season/Cup_Playoffs Round 1_3' -> 'Playoffs Round 1'
 PLAYOFF_STAGES = r'Playoffs Round \d+|Finals'
-STAGES = {f'{year} {event}': PLAYOFF_STAGES for year in range(2025, 2100)
-          for event in ('LCK Cup Playoffs', 'LCS Lock-In Playoffs')}
+#the lpl's playoff pages start with a play-in from 2024 (and "Knight's Road" before the 2026 grand finals), left out too
+NO_PLAY_IN = r"(?!Play-In|Knight's Road).*"
+STAGES = {
+    **{f'{year} {event}': PLAYOFF_STAGES for year in range(2025, 2100)
+       for event in ('LCK Cup Playoffs', 'LCS Lock-In Playoffs')},
+    **{f'{year} {event}': NO_PLAY_IN for year in range(2024, 2100)
+       for event in ('LPL Winter Playoffs', 'LPL Spring Playoffs', 'LPL Summer Playoffs')},
+}
 
 
 def tournament_urls(start_year, end_year):
