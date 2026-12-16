@@ -116,13 +116,17 @@
     }
   }
 
-  async function useHint(side) {
+  async function useHint() {
+    const button = $('hint');
+    button.disabled = true;
     try {
-      state = await post('/api/' + state.slug + '/hint', { side: side });
-      track('hint-' + state.slug + '-' + side, state.name + ' ' + side + ' hint');
+      state = await post('/api/' + state.slug + '/hint', {});
+      track('hint-' + state.slug + '-' + state.hintsUsed, state.name + ' hint ' + state.hintsUsed);
+      setStatus('');
       render();
     } catch (e) {
       setStatus(e.message);
+      button.disabled = state.hintsAvailable === 0;
     }
   }
 
@@ -169,20 +173,96 @@
       $('team-picker').className = 'picker side-' + state.stage;
     }
 
-    //hint buttons stay greyed out until a hint is earned (see HINT_AFTER in game.py)
-    ['blue', 'red'].forEach(side => {
-      const hint = state.hints[side];
-      const button = $(side + 'hint');
-      if (hint) showPlayer(side, hint.index, hint.name);
-      button.hidden = Boolean(hint) || finished;
-      button.disabled = state.hintsAvailable === 0;
-      button.title = button.disabled
-        ? 'Unlocks after ' + state.hintAfter + ' wrong guesses, then one more per wrong guess'
-        : '';
-    });
-
+    renderHints(finished);
     renderHistory();
     if (finished) renderResult();
+  }
+
+  //---------- hints (see HINT_TIERS in game.py) ----------
+  const HINT_NAMES = ['Post-game stats', 'Nationalities & debut years', 'One player per team'];
+
+  function renderHints(finished) {
+    const hints = state.hints;
+    if ('stats' in hints) renderPostStats(hints.stats);
+    if (hints.roster) {
+      ['blue', 'red'].forEach(side => hints.roster[side].forEach((p, i) => showPlayerInfo(side, i, p)));
+    }
+    if (hints.names) ['blue', 'red'].forEach(side => showPlayer(side, hints.names[side].index, hints.names[side].name));
+
+    //one button for all the hints, greyed out until the next one is earned
+    const button = $('hint');
+    const used = state.hintsUsed;
+    button.hidden = finished || used >= state.maxHints;
+    button.disabled = state.hintsAvailable === 0;
+    if (used >= state.maxHints) return;
+    const next = 'Hint ' + (used + 1) + '/' + state.maxHints + ': ' + HINT_NAMES[used];
+    const misses = state.maxAttempts - state.attemptsLeft;
+    const needed = state.hintAfter + used - misses;
+    button.textContent = button.disabled && needed > 0
+      ? next + ' (after ' + needed + ' more wrong guess' + (needed === 1 ? '' : 'es') + ')'
+      : next;
+    button.title = 'The first hint unlocks after ' + state.hintAfter + ' wrong guesses, then one more per wrong guess';
+  }
+
+  //the post-game screen: victory / defeat for each side, kills in the middle, then gold, towers, dragons and barons
+  function renderPostStats(stats) {
+    const box = $('poststats');
+    box.hidden = false;
+    if (!stats) {
+      box.replaceChildren(el('div', 'poststats-none', 'No post-game stats for this match'));
+      return;
+    }
+    const side = s => {
+      const won = stats.winner === s;
+      const col = el('div', 'poststats-side ' + s);
+      col.append(el('div', 'poststats-result ' + (won ? 'victory' : 'defeat'),
+                    stats.winner ? (won ? 'VICTORY' : 'DEFEAT') : ''));
+      col.append(el('div', 'poststats-side-name', s === 'blue' ? 'Blue side' : 'Red side'));
+      return col;
+    };
+    const val = v => (v === null || v === undefined ? '?' : String(v));
+    const header = el('div', 'poststats-header');
+    const score = el('div', 'poststats-score');
+    score.append(el('span', 'blue', val(stats.blue.kills)), el('span', 'poststats-swords', '⚔'),
+                 el('span', 'red', val(stats.red.kills)));
+    const middle = el('div', 'poststats-middle');
+    middle.append(score, el('div', 'poststats-length', stats.length || '?'));
+    header.append(side('blue'), middle, side('red'));
+
+    const rows = el('div', 'poststats-rows');
+    //old games don't always have every stat on leaguepedia, rows with nothing for either side are left out
+    const known = key => [stats.blue[key], stats.red[key]].some(v => v !== null && v !== undefined && v !== '?');
+    [['gold', 'Gold'], ['towers', 'Towers'], ['dragons', 'Dragons'], ['barons', 'Barons']].filter(([key]) => known(key)).forEach(([key, label]) => {
+      const row = el('div', 'poststats-row');
+      row.append(el('span', 'blue', val(stats.blue[key])), el('span', 'poststats-label', label),
+                 el('span', 'red', val(stats.red[key])));
+      rows.append(row);
+    });
+    box.replaceChildren(el('div', 'poststats-title', 'Post-game'), header, rows);
+  }
+
+  function showPlayerInfo(side, index, player) {
+    const box = $(side + '-info-' + index);
+    const parts = [];
+    if (player.flag) {
+      const img = document.createElement('img');
+      img.className = 'flag';
+      img.src = 'https://flagcdn.com/w40/' + player.flag + '.png';
+      img.alt = '';
+      img.onerror = () => img.remove();
+      parts.push(img);
+    }
+    parts.push(el('span', '', (player.country || 'Unknown') + ' · ' + (player.debut ? 'Debut ' + player.debut : 'Debut ?')));
+    box.replaceChildren(...parts);
+    box.title = (player.country || 'Unknown nationality') + ', first pro game in ' + (player.debut || '?');
+    box.hidden = false;
+  }
+
+  function el(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
   }
 
   //fills the coloured team box above a side's picks, with the logo if one was downloaded
@@ -462,7 +542,6 @@
   teamPicker = picker('team-select');
   setupBoardView();
   $('guess-form').addEventListener('submit', submitGuess);
-  $('bluehint').addEventListener('click', () => useHint('blue'));
-  $('redhint').addEventListener('click', () => useHint('red'));
+  $('hint').addEventListener('click', useHint);
   render();
 })();

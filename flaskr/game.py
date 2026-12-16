@@ -5,8 +5,11 @@ from datetime import date
 from urllib.parse import urlparse, parse_qs
 
 MAX_ATTEMPTS = 5
-#the first hint unlocks after this many wrong guesses, and each further wrong guess unlocks another
-HINT_AFTER = 3
+#the first hint unlocks after this many wrong guesses, and each further wrong guess unlocks the next one.
+#the hints, in order: the post-game scoreboard, every player's nationality and debut year, one player name per side
+HINT_AFTER = 2
+HINT_TIERS = ('stats', 'roster', 'names')
+MAX_HINTS = len(HINT_TIERS)
 #day 0 of the daily rotation, changing this changes every future match so leave it alone
 EPOCH = date(2024, 1, 1)
 #international events have no league or split, the whole name is the "season"
@@ -68,7 +71,37 @@ def hint_index(day, slug, side):
 
 def hints_unlocked(misses):
     """how many hints the player has earned: 0 before HINT_AFTER misses, then one more per miss"""
-    return max(0, misses - HINT_AFTER + 1)
+    return min(MAX_HINTS, max(0, misses - HINT_AFTER + 1))
+
+
+#leaguepedia's country names -> ISO 3166 codes, for the flag images. Countries not listed just show their name
+COUNTRY_CODES = {
+    'Argentina': 'ar', 'Armenia': 'am', 'Australia': 'au', 'Austria': 'at', 'Belgium': 'be', 'Bosnia and Herzegovina': 'ba',
+    'Brazil': 'br', 'Bulgaria': 'bg', 'Canada': 'ca', 'Chile': 'cl', 'China': 'cn', 'Colombia': 'co', 'Croatia': 'hr',
+    'Czech Republic': 'cz', 'Czechia': 'cz', 'Denmark': 'dk', 'Estonia': 'ee', 'Finland': 'fi', 'France': 'fr',
+    'Germany': 'de', 'Greece': 'gr', 'Hong Kong': 'hk', 'Hungary': 'hu', 'Iceland': 'is', 'Ireland': 'ie',
+    'Israel': 'il', 'Italy': 'it', 'Japan': 'jp', 'Latvia': 'lv', 'Lithuania': 'lt', 'Luxembourg': 'lu',
+    'Macau': 'mo', 'Malaysia': 'my', 'Mexico': 'mx', 'Netherlands': 'nl', 'New Zealand': 'nz', 'North Macedonia': 'mk',
+    'Norway': 'no', 'Peru': 'pe', 'Philippines': 'ph', 'Poland': 'pl', 'Portugal': 'pt', 'Romania': 'ro',
+    'Russia': 'ru', 'Serbia': 'rs', 'Singapore': 'sg', 'Slovakia': 'sk', 'Slovenia': 'si', 'South Africa': 'za',
+    'South Korea': 'kr', 'Korea': 'kr', 'Spain': 'es', 'Sweden': 'se', 'Switzerland': 'ch', 'Taiwan': 'tw',
+    'Thailand': 'th', 'Turkey': 'tr', 'Türkiye': 'tr', 'Ukraine': 'ua', 'United Kingdom': 'gb', 'England': 'gb-eng',
+    'Scotland': 'gb-sct', 'Wales': 'gb-wls', 'United States': 'us', 'Uruguay': 'uy', 'Vietnam': 'vn',
+    'Belarus': 'by', 'Kazakhstan': 'kz', 'Indonesia': 'id', 'Cyprus': 'cy', 'Morocco': 'ma', 'Tunisia': 'tn',
+    'Algeria': 'dz', 'Egypt': 'eg', 'Lebanon': 'lb', 'Venezuela': 've', 'Ecuador': 'ec', 'Paraguay': 'py',
+    'Bolivia': 'bo', 'Costa Rica': 'cr', 'Dominican Republic': 'do', 'Puerto Rico': 'pr', 'Malta': 'mt',
+    'Syria': 'sy', 'Iraq': 'iq', 'India': 'in', 'Albania': 'al','Moldova': 'md', 'Montenegro': 'me', 'Kosovo': 'xk', 'Georgia': 'ge', 'Mongolia': 'mn',
+}
+
+
+def flag_code(country):
+    """'South Korea' -> 'kr', None for unknown countries"""
+    return COUNTRY_CODES.get(country) if country else None
+
+
+def gold_label(gold):
+    """62431 -> '62.4k', like the post-game screen"""
+    return f'{gold / 1000:.1f}k' if gold is not None else '?'
 
 
 def parse_tournament(name):

@@ -94,6 +94,29 @@ def _pick_order(game_id):
     return {side: [int(i) for i in row[side].split(',')] for side in ('blue', 'red')}
 
 
+def game_stats(game_id):
+    """the post-game scoreboard {length, winner, blueKills, redKills, ...}, or None if it hasn't been filled
+    (python -m flaskr.hintdata)"""
+    try:
+        row = get_db().execute('SELECT * FROM gameStats WHERE id = ?', (game_id,)).fetchone()
+    except sqlite3.OperationalError:  # table not created yet
+        return None
+    return {k: row[k] for k in row.keys() if k != 'id'} if row else None
+
+
+def player_info(names):
+    """{name: (country, debut year)} for the names that have been filled (python -m flaskr.hintdata)"""
+    names = [n for n in names if n]
+    if not names:
+        return {}
+    try:
+        rows = get_db().execute(
+            f'SELECT name, country, debut FROM playerInfo WHERE name IN ({",".join("?" * len(names))})', names)
+        return {r['name']: (r['country'], r['debut']) for r in rows}
+    except sqlite3.OperationalError:  # table not created yet
+        return {}
+
+
 def get_game(game_id):
     row = get_db().execute('SELECT * FROM game WHERE id = ?', (game_id,)).fetchone()
     return {

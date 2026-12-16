@@ -60,3 +60,20 @@ def test_respell_keeps_the_database_spelling():
     scraper.respell(game, scraper.known_spellings(conn))
     assert (game['blue'], game['red']) == ('Dplus KIA', 'Gen.G')
     assert game['blue_row'][11] == 'Lucid' and game['red_row'][10:] == ['Kiin', 'Canyon', 'Chovy', 'Ruler', 'Duro']
+
+
+def test_hint_stats_rows():
+    from flaskr import hintdata
+    row = {'len': '31:04', 'win': '1', 'kills1': '21', 'kills2': '4', 'gold1': '60508', 'gold2': '50130.0',
+           'towers1': '8', 'towers2': '3', 'dragons1': '', 'p1': "K'Sante,Maokai", 'p2': 'Nunu & Willump,Ahri'}
+    stats = hintdata.stats_row(row)
+    assert stats['winner'] == 'blue' and stats['blueKills'] == 21 and stats['redGold'] == 50130
+    assert stats['blueDragons'] is None and stats['length'] == '31:04'
+    #leaguepedia listing the game with the teams the other way round
+    swapped = hintdata.stats_row(row, swapped=True)
+    assert swapped['winner'] == 'red' and swapped['redKills'] == 21 and swapped['blueTowers'] == 3
+    assert hintdata.picks_key(row) == scraper.draft_key(['ksante', 'maokai'], ['nunu&willump', 'ahri'])
+    conn = sqlite3.connect(':memory:')
+    hintdata.create_tables(conn)
+    hintdata.save_stats(conn, 7, stats)
+    assert conn.execute('SELECT winner, blueKills, redBarons FROM gameStats WHERE id = 7').fetchone() == ('blue', 21, None)

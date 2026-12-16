@@ -1,4 +1,5 @@
-{# one side of the draft board. Player names start empty and are filled in by scripts.js from hints or the final result.
+{# one side of the draft board. Player names and their nationality / debut year start empty and are filled in by
+   scripts.js from hints or the final result.
    Picks are in role order in the html; css order puts them in draft order when the game has pick order data #}
 {% macro team_column(side, team) %}
 <div class="{{ 'leftimages' if side == 'blue' else 'rightimages' }}">
@@ -16,6 +17,7 @@
       <span class="role-tag">{{ pick.role_name }}</span>
     </div>
     <h2><span class="{{ 'left' if side == 'blue' else 'right' }}" id="{{ side }}-player-{{ pick.role }}" hidden></span></h2>
+    <span class="player-info" id="{{ side }}-info-{{ pick.role }}" hidden></span>
   </div>
   {% endfor %}
 </div>

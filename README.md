@@ -34,6 +34,14 @@ Leaguepedia's match history pages are now behind a Cloudflare check, so `flaskr/
 **Draft order**
 The scraped match history lists picks by role, so the order teams picked in comes from a second source. After scraping, run `python -m flaskr.draftorder`: it reads Leaguepedia's picks-and-bans data (2017 onward) and saves each game's pick order in a `pickOrder` table, matching games on the champions each side picked. Games that have it show B1–B5 / R1–R5 badges and a Draft order / Roles switch; older games keep the role layout. It skips games it has already done, so re-run it after adding tournaments. The tournament list both scripts use is in `flaskr/tournaments.py`.
 
+**Hints (updated 12/2026)**
+One Hint button unlocks three hints in turn. Each hint covers both teams. The first unlocks after 2 wrong guesses and each further wrong guess unlocks the next (`HINT_AFTER` / `HINT_TIERS` in `flaskr/game.py`):
+1. The post-game scoreboard, without team or player names: game length, kills, gold, towers, dragons, barons, and which side won.
+2. Every player's nationality (with a flag from flagcdn.com) and debut year, shown under their pick.
+3. One player's name from each team (the same player all day).
+
+The finished game shows all three. The data comes from `python -m flaskr.hintdata`. It fills a `gameStats` table from Leaguepedia's `ScoreboardGames` (games matched on each side's champions, like the draft order) and a `playerInfo` table from `Players` / `PlayerRedirects`. The debut year is the player's first game with a Leaguepedia scoreboard, or their first year in this database if that is earlier. Re-running it only fills what's missing (`--refresh` looks every player up again), and the scraper runs it for the games it adds. A game without stats shows "No post-game stats", and a player without data shows "Unknown · Debut ?".
+
 **Logos and VODs**
 - Team logos: run `python -m flaskr.logos` from the project root after scraping new tournaments. It downloads each team's "logo square" image from Leaguepedia (128px) into `flaskr/static/images/teams/` and skips teams it already has. They appear in the team boxes once a team is guessed and on the end screen.
 - League logos for the home page cards: add `lck`, `lpl`, `lec`, `lcs`, `international` and `worlds` images (png, svg or webp) to `flaskr/static/images/leagues/`. A card without one just shows the name.

@@ -5,10 +5,10 @@ from email.utils import parsedate_to_datetime
 
 import pytest
 
-from flaskr import create_app
+from flaskr import create_app, hintdata
 from flaskr.game import (
-    EPOCH, GAMES, daily_game_id, external_vod_site, parse_tournament, side_feedback, team_slug, vod_start, year_feedback,
-    youtube_id
+    EPOCH, GAMES, daily_game_id, external_vod_site, flag_code, gold_label, hints_unlocked, parse_tournament,
+    side_feedback, team_slug, vod_start, year_feedback, youtube_id
 )
 
 ROLES = ('top', 'jg', 'mid', 'adc', 'sup')
@@ -35,6 +35,10 @@ def fixture_games():
 
 
 GAME_ROWS = fixture_games()
+#a ScoreboardGames row as the cargo api returns it, team 2 (red) won
+STATS_ROW = {'len': '31:04', 'lennum': '31.07', 'win': '2', 'kills1': '4', 'kills2': '21', 'gold1': '50130',
+             'gold2': '60508', 'towers1': '3', 'towers2': '8', 'dragons1': '0', 'dragons2': '4', 'barons1': '1',
+             'barons2': '', 'p1': 'Ahri', 'p2': 'Ahri'}
 
 
 @pytest.fixture
@@ -46,11 +50,18 @@ def app(tmp_path):
                      [f'{r}Player TEXT' for r in ROLES])
     for table in ('blueTeam', 'redTeam'):
         conn.execute(f'CREATE TABLE {table}(id INT, {cols})')
+    hintdata.create_tables(conn)
     for gid, tourney, red, blue in GAME_ROWS:
         conn.execute('INSERT INTO game VALUES (?,?,?,?,?)', (gid, tourney, red, blue, '0'))
         for table in ('blueTeam', 'redTeam'):
             conn.execute(f'INSERT INTO {table} VALUES ({",".join("?" * 16)})',
                          (gid, *['ahri'] * 10, *[f'{table}Player{gid}x{i}' for i in range(5)]))
+        #every game has post-game stats except game 1, and every player but the supports a nationality
+        if gid != 1:
+            hintdata.save_stats(conn, gid, hintdata.stats_row(STATS_ROW))
+        for table in ('blueTeam', 'redTeam'):
+            for i in range(4):
+                conn.execute('INSERT INTO playerInfo VALUES (?, ?, ?)', (f'{table}Player{gid}x{i}', 'South Korea', 2013))
     conn.commit()
     conn.close()
     return create_app({'TESTING': True, 'SECRET_KEY': 'test', 'DATABASE': str(path), 'FORCE_DAY': DAY})
@@ -287,17 +298,64 @@ def test_loss_after_five_misses(client, app):
     assert r.json['stage'] == 'lost' and r.json['result']['blueTeam'] == a['blue']
 
 
-def test_hints_unlock_per_game(client, app):
+def test_hint_helpers():
+    assert [hints_unlocked(m) for m in range(6)] == [0, 0, 1, 2, 3, 3]
+    assert flag_code('South Korea') == 'kr' and flag_code('Atlantis') is None and flag_code(None) is None
+    assert gold_label(62431) == '62.4k' and gold_label(None) == '?'
+
+
+def test_hints_unlock_in_tiers(client, app):
     wrong = [y for y in YEARS if y != answer(app, 'lec')['year']]
-    assert client.post('/api/lec/hint', json={'side': 'blue'}).status_code == 403
-    for y in wrong[:3]:
-        r = client.post('/api/lec/guess', json={'year': y})
-    assert r.json['hintsAvailable'] == 1
+    assert client.post('/api/lec/hint', json={}).status_code == 403
+    client.post('/api/lec/guess', json={'year': wrong[0]})
+    r = client.post('/api/lec/guess', json={'year': wrong[1]})
+    assert r.json['hintsAvailable'] == 1 and r.json['hints'] == {}
+    #hint 1: the post-game stats, the old side parameter is ignored
     r = client.post('/api/lec/hint', json={'side': 'blue'})
-    assert set(r.json['hints']) == {'blue'} and r.json['hints']['blue']['name'].startswith('blueTeamPlayer')
-    assert client.post('/api/lec/hint', json={'side': 'red'}).status_code == 403
+    assert set(r.json['hints']) == {'stats'} and r.json['hintsUsed'] == 1
+    assert r.json['hints']['stats'] == {
+        'length': '31:04', 'winner': 'red',
+        'blue': {'kills': 4, 'gold': '50.1k', 'towers': 3, 'dragons': 0, 'barons': 1},
+        'red': {'kills': 21, 'gold': '60.5k', 'towers': 8, 'dragons': 4, 'barons': None}}
+    assert client.post('/api/lec/hint', json={}).status_code == 403
+    #hint 2: nationality and debut year of all ten players
+    client.post('/api/lec/guess', json={'year': wrong[2]})
+    r = client.post('/api/lec/hint', json={})
+    assert set(r.json['hints']) == {'stats', 'roster'} and 'TeamPlayer' not in str(r.json['hints'])
+    assert r.json['hints']['roster']['blue'][0] == {'country': 'South Korea', 'flag': 'kr', 'debut': 2013}
+    assert r.json['hints']['roster']['red'][4] == {'country': None, 'flag': None, 'debut': None}
+    #hint 3: one player per side
+    client.post('/api/lec/guess', json={'year': wrong[3]})
+    r = client.post('/api/lec/hint', json={})
+    assert r.json['hints']['names']['blue']['name'].startswith('blueTeamPlayer')
+    assert r.json['hints']['names']['red']['name'].startswith('redTeamPlayer')
+    assert r.json['hintsUsed'] == 3 and r.json['hintsAvailable'] == 0
+    #the hints are kept on reload
+    assert '"hintsUsed": 3' in client.get('/play/lec').get_data(as_text=True)
     #misses in one game don't unlock hints in another
-    assert client.post('/api/lcs/hint', json={'side': 'blue'}).status_code == 403
+    assert client.post('/api/lcs/hint', json={}).status_code == 403
+
+
+def test_finished_game_shows_every_hint(client, app):
+    r = win(client, app, 'lck')
+    assert set(r.json['hints']) == {'stats', 'roster', 'names'} and r.json['hintsUsed'] == 0
+
+
+def test_hints_without_hint_data(client, app):
+    """games the hint data hasn't been filled for, or a database without the tables"""
+    from flaskr import answer as views, db
+    with app.test_request_context():
+        assert views.stats_hint(1) is None
+        db.get_db().execute('DROP TABLE gameStats')
+        db.get_db().execute('DROP TABLE playerInfo')
+        assert db.game_stats(2) is None and db.player_info(['x']) == {}
+
+
+def test_old_hint_list_session_is_migrated(client, app):
+    with client.session_transaction() as s:
+        s['games'] = {'day': DAY, 'lck': {'stage': 'year', 'guesses': [], 'hints': ['blue']}}
+    html = client.get('/play/lck').get_data(as_text=True)
+    assert '"hintsUsed": 1' in html and '"stats"' in html
 
 
 def test_new_day_resets_every_game(client, app):

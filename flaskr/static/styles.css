@@ -432,43 +432,25 @@ img.red:hover {
     margin-bottom: 15px;
 }
 
-/* Hint buttons styling - clean */
-#bluehint{
-    background: #3b82f6;
-    color: white;
+/* Hint button */
+#hint {
+    background: #c89b3c;
+    color: #111;
     border: none;
     padding: 8px 16px;
     border-radius: 2px;
     font-size: 12px;
-    font-weight: 500;
+    font-weight: 600;
     margin: 5px;
-    box-shadow: 0 1px 3px rgba(139, 92, 246, 0.2);
+    box-shadow: 0 1px 3px rgba(200, 155, 60, 0.2);
     transition: all 0.2s ease;
     cursor: pointer;
 }
-#redhint{
-    background: #ef4444;
-    color: white;
-    border: none;
-    padding: 8px 16px;
-    border-radius: 2px;
-    font-size: 12px;
-    font-weight: 500;
-    margin: 5px;
-    box-shadow: 0 1px 3px rgba(139, 92, 246, 0.2);
-    transition: all 0.2s ease;
-    cursor: pointer;   
+#hint:hover {
+    background: #a67c24;
+    box-shadow: 0 2px 4px rgba(200, 155, 60, 0.3);
 }
-
-#bluehint:hover {
-    background: darkblue;
-    box-shadow: 0 2px 4px rgba(139, 92, 246, 0.3);
-}
-#redhint:hover {
-    background: darkred;
-    box-shadow: 0 2px 4px rgba(139, 92, 246, 0.3);
-}
-#bluehint:disabled, #redhint:disabled {
+#hint:disabled {
     background: #4b5563;
     color: #9ca3af;
     box-shadow: none;
@@ -710,6 +692,170 @@ img.two.phase-gap {
 
 .rightimages .pick-badge {
     background: #ef4444;
+}
+
+/* hint 2: nationality and debut year, in the bottom corner opposite the player name */
+.player-info {
+    position: absolute;
+    bottom: 8px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    z-index: 10;
+    pointer-events: none;
+    background: rgba(0, 0, 0, 0.7);
+    padding: 3px 8px;
+    border-radius: 2px;
+    font-size: 12px;
+    font-weight: 600;
+    color: white;
+}
+
+.leftimages .player-info {
+    right: 8px;
+}
+
+.rightimages .player-info {
+    left: 8px;
+}
+
+.player-info .flag {
+    width: 20px;
+    height: 14px;
+    object-fit: cover;
+    border-radius: 1px;
+}
+
+/* hint 1: the post-game scoreboard, styled like the client's end of game screen */
+.poststats {
+    width: 100%;
+    max-width: 560px;
+    background: linear-gradient(180deg, #0a1428 0%, #091428 60%, #0a0f1a 100%);
+    border: 1px solid #785a28;
+    border-radius: 2px;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.4);
+    padding: 12px 16px 14px;
+    font-variant-numeric: tabular-nums;
+}
+
+.poststats-title {
+    text-align: center;
+    color: #c8aa6e;
+    font-size: 12px;
+    letter-spacing: 3px;
+    text-transform: uppercase;
+    margin-bottom: 8px;
+}
+
+.poststats-none {
+    text-align: center;
+    color: #9ca3af;
+}
+
+.poststats-header {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    gap: 12px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid rgba(200, 170, 110, 0.3);
+}
+
+.poststats-side {
+    padding: 6px 10px;
+    border-radius: 2px;
+}
+
+.poststats-side.blue {
+    border-left: 4px solid #3b82f6;
+    background: linear-gradient(90deg, rgba(59, 130, 246, 0.25), transparent);
+}
+
+.poststats-side.red {
+    text-align: right;
+    border-right: 4px solid #ef4444;
+    background: linear-gradient(270deg, rgba(239, 68, 68, 0.25), transparent);
+}
+
+.poststats-result {
+    font-size: 22px;
+    font-weight: 800;
+    letter-spacing: 2px;
+}
+
+.poststats-result.victory {
+    color: #f0e6d2;
+    text-shadow: 0 0 8px rgba(200, 170, 110, 0.8);
+}
+
+.poststats-result.defeat {
+    color: #8a8a8a;
+}
+
+.poststats-side-name {
+    font-size: 12px;
+    color: #a09b8c;
+}
+
+.poststats-middle {
+    text-align: center;
+}
+
+.poststats-score {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 30px;
+    font-weight: 700;
+}
+
+.poststats-score .blue, .poststats-row .blue {
+    color: #60a5fa;
+}
+
+.poststats-score .red, .poststats-row .red {
+    color: #f87171;
+}
+
+.poststats-swords {
+    font-size: 18px;
+    color: #c8aa6e;
+}
+
+.poststats-length {
+    font-size: 14px;
+    color: #a09b8c;
+}
+
+.poststats-rows {
+    margin-top: 8px;
+}
+
+.poststats-row {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    gap: 12px;
+    padding: 3px 0;
+    font-size: 16px;
+    font-weight: 600;
+}
+
+.poststats-row .blue {
+    text-align: right;
+}
+
+.poststats-row .red {
+    text-align: left;
+}
+
+.poststats-label {
+    min-width: 80px;
+    text-align: center;
+    font-size: 12px;
+    color: #c8aa6e;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    align-self: center;
 }
 
 .view-toggle {

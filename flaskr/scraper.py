@@ -5,6 +5,7 @@
 #  python -m flaskr.scraper 2025 --fill     also add games missing from tournaments already in it
 #  python -m flaskr.scraper 2026 --dry-run  show what would be added without writing anything
 #then run python -m flaskr.draftorder and python -m flaskr.logos for the new games
+#(the hint data for them, flaskr/hintdata.py, is filled automatically)
 import argparse
 import json
 import os
@@ -180,7 +181,7 @@ def add_matches_for_year(start_year, end_year, fill=False, dry_run=False, only=N
     have = {r[0] for r in conn.execute('SELECT DISTINCT tournament FROM game')}
     next_id = (conn.execute('SELECT MAX(id) FROM game').fetchone()[0] or 0) + 1
     names = known_spellings(conn)
-    added = 0
+    added, touched = 0, set()
     for name, url in tournament_urls(start_year, end_year).items():
         if only and name not in only:
             continue
@@ -198,10 +199,19 @@ def add_matches_for_year(start_year, end_year, fill=False, dry_run=False, only=N
         if new and not dry_run:
             with conn:
                 next_id = insert(conn, name, new, next_id)
+            touched.add(name)
         added += len(new)
         time.sleep(2)
-    conn.close()
     print(f'done: {"would add" if dry_run else "added"} {added} games')
+    if touched:
+        #the hint data (post-game stats, player nationality and debut) for the new games
+        try:
+            from . import hintdata
+        except ImportError:
+            import hintdata
+        hintdata.fill_stats(conn, touched)
+        hintdata.fill_players(conn)
+    conn.close()
     return added
 
 

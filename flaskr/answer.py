@@ -11,9 +11,9 @@ from flask import (
 )
 from . import db
 from .game import (
-    AVOID_SAME, GAMES, GAMES_BY_SLUG, HINT_AFTER, MAX_ATTEMPTS, daily_game_id, hint_index, hints_unlocked,
-    event_feedback, event_label, external_vod_site, side_feedback, team_slug, tournament_year, vod_start,
-    year_feedback, youtube_id
+    AVOID_SAME, GAMES, GAMES_BY_SLUG, HINT_AFTER, HINT_TIERS, MAX_ATTEMPTS, MAX_HINTS, daily_game_id, event_feedback,
+    event_label, external_vod_site, flag_code, gold_label, hint_index, hints_unlocked, side_feedback, team_slug,
+    tournament_year, vod_start, year_feedback, youtube_id
 )
 
 bp = Blueprint('answer', __name__)
@@ -181,7 +181,7 @@ def get_slug_or_404(slug):
 
 
 #---------- player state ----------
-#session['games'] = {'day': 'YYYY-MM-DD', '<slug>': {'stage', 'guesses', 'hints'}}
+#session['games'] = {'day': 'YYYY-MM-DD', '<slug>': {'stage', 'guesses', 'hints' (how many hint tiers are shown)}}
 #guesses are stored raw (a year int, or ['event', tournament] / ['blue', team] / ['red', team])
 #and scored when sent, which keeps the cookie under 4KB
 def load_games():
@@ -195,6 +195,9 @@ def load_games():
         if slug != 'day' and (state['stage'] == 'teams' or any(
                 isinstance(g, list) and g[0] not in ('event',) + SIDES for g in state['guesses'])):
             del games[slug]
+        #hints used to be a list of the sides whose player was shown, now it's how many hint tiers are shown
+        elif slug != 'day' and isinstance(state.get('hints'), list):
+            state['hints'] = min(len(state['hints']), MAX_HINTS)
     return games
 
 
@@ -206,7 +209,7 @@ def save_games(games):
 
 
 def new_state():
-    return {'stage': 'year', 'guesses': [], 'hints': []}
+    return {'stage': 'year', 'guesses': [], 'hints': 0}
 
 
 def is_correct(guess, answer):
@@ -230,7 +233,41 @@ def misses(state, answer):
 
 
 def hints_available(state, answer):
-    return max(0, hints_unlocked(misses(state, answer)) - len(state['hints']))
+    return max(0, hints_unlocked(misses(state, answer)) - state['hints'])
+
+
+def stats_hint(game_id):
+    """the post-game scoreboard without any names, or None if it isn't in the database"""
+    stats = db.game_stats(game_id)
+    if not stats:
+        return None
+    side = lambda s: {'kills': stats[f'{s}Kills'], 'gold': gold_label(stats[f'{s}Gold']), 'towers': stats[f'{s}Towers'],
+                      'dragons': stats[f'{s}Dragons'], 'barons': stats[f'{s}Barons']}
+    return {'length': stats['length'], 'winner': stats['winner'], 'blue': side('blue'), 'red': side('red')}
+
+
+def roster_hint(game):
+    """every player's nationality and debut year, in role order"""
+    info = db.player_info([p for s in SIDES for p in game[s]['players']])
+    def player(name):
+        country, debut = info.get(name, (None, None))
+        return {'country': country, 'flag': flag_code(country), 'debut': debut}
+    return {s: [player(p) for p in game[s]['players']] for s in SIDES}
+
+
+def hint_data(slug, state, game):
+    """the hint tiers that have been revealed (all of them once the game is over), nothing beyond"""
+    shown = MAX_HINTS if state['stage'] in FINISHED else state['hints']
+    tiers = HINT_TIERS[:shown]
+    out = {}
+    if 'stats' in tiers:
+        out['stats'] = stats_hint(game['id'])
+    if 'roster' in tiers:
+        out['roster'] = roster_hint(game)
+    if 'names' in tiers:
+        out['names'] = {side: {'index': hint_index(today(), slug, side),
+                               'name': game[side]['players'][hint_index(today(), slug, side)]} for side in SIDES}
+    return out
 
 
 def public_state(slug, state, game):
@@ -251,11 +288,11 @@ def public_state(slug, state, game):
         'guesses': [scored(g) for g in state['guesses']],
         'maxAttempts': MAX_ATTEMPTS,
         'attemptsLeft': MAX_ATTEMPTS - misses(state, game),
-        'hints': {side: {'index': hint_index(today(), slug, side),
-                         'name': game[side]['players'][hint_index(today(), slug, side)]}
-                  for side in state['hints']},
+        'hints': hint_data(slug, state, game),
+        'hintsUsed': state['hints'],
         'hintsAvailable': hints_available(state, game),
         'hintAfter': HINT_AFTER,
+        'maxHints': MAX_HINTS,
         'nextReset': next_reset(),
         'serverNow': server_now(),
     }
@@ -380,17 +417,14 @@ def hint(slug):
     data = request.get_json(silent=True) or {}
     if stale := stale_page(data):
         return stale
-    side = data.get('side')
-    if side not in SIDES:
-        abort(400)
     game = db.get_game(todays_id(slug))
     games = load_games()
     state = games.setdefault(slug, new_state())
-    if side not in state['hints']:
-        if state['stage'] in FINISHED or hints_available(state, game) == 0:
-            return jsonify(error=f'Hints unlock after {HINT_AFTER} wrong guesses, one per wrong guess.'), 403
-        state['hints'].append(side)
-        save_games(games)
+    if state['stage'] in FINISHED or hints_available(state, game) == 0:
+        return jsonify(error=f'The first hint unlocks after {HINT_AFTER} wrong guesses, '
+                             'then one more per wrong guess.'), 403
+    state['hints'] += 1
+    save_games(games)
     return jsonify(public_state(slug, state, game))
 
 
