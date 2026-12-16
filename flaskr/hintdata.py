@@ -1,7 +1,7 @@
 #fills the data behind the hints from leaguepedia's cargo api:
 #  gameStats   - each game's post-game team totals (length, winner, kills, gold, towers, dragons, barons, ...)
 #  playerStats - each player's line on the post-game screen (k/d/a, gold, cs, damage, vision, items)
-#  playerInfo  - each player's nationality and debut year (first pro game leaguepedia has a scoreboard for)
+#  playerInfo  - each player's nationality and debut year (first top-league split, see TIER1_LEAGUES)
 #run from the project root after scraping (the scraper also runs it for the games it adds):
 #  python -m flaskr.hintdata            fill whatever is missing
 #  python -m flaskr.hintdata --refresh  look every player up again (e.g. after leaguepedia fixes a country)
@@ -34,6 +34,21 @@ SP_FIELDS = ('SP.GameId=gid,SP.Side=side,SP.Role=role,SP.Kills=kills,SP.Deaths=d
              'SP.CS=cs,SP.DamageToChampions=damage,SP.VisionScore=vision,SP.Items=items,SP.Trinket=trinket')
 PLAYER_NUMBERS = ('kills', 'deaths', 'assists', 'gold', 'cs', 'damage', 'vision')
 ROLES = ('Top', 'Jungle', 'Mid', 'Bot', 'Support')  # the database's role order
+#a player's debut is their first split in a region's top league (or an international event), so academy, tier 2,
+#qualifiers / promotion and side cups like Demacia Cup, NEST or KeSPA Cup don't count.
+#these are leaguepedia's Tournaments.League names
+TIER1_LEAGUES = (
+    'LoL Champions Korea', 'LoL The Champions', 'Tencent LoL Pro League', 'LoL EMEA Championship',
+    'Europe League Championship Series', 'League of Legends Championship Series',
+    'North America League Championship Series', 'League of Legends Championship of The Americas North',
+    'League of Legends Championship of The Americas South', 'League of Legends Championship Pacific',
+    'LoL Master Series', 'Pacific Championship Series', 'Garena Premier League', 'Vietnam Championship Series',
+    'Circuit Brazilian League of Legends', 'LoL Japan League', 'Turkish Championship League', 'LoL Continental League',
+    'Oceanic Pro League', 'LoL Circuit Oceania', 'Liga Latinoamerica', 'Liga Latinoamérica Norte',
+    'Copa Latinoamérica Sur', 'Copa Latinoamérica Norte',
+    'World Championship', 'Mid-Season Invitational', 'First Stand',
+)
+TIER1_WHERE = '(' + ' OR '.join(f'T.League="{league}"' for league in TIER1_LEAGUES) + ') AND T.IsQualifier="0"'
 
 
 def create_tables(conn):
@@ -196,10 +211,12 @@ def lookup_players(names):
                        where=_or('P.OverviewPage', batch)):
             country[r['page'].lower()] = r['country'] or None
         time.sleep(1)
-        #every name the player has played under counts, so a renamed player keeps their real debut
-        for r in cargo(tables='ScoreboardPlayers=SP,PlayerRedirects=PR', join_on='SP.Link=PR.AllName',
+        #first game in a top league (TIER1_LEAGUES). every name the player has played under counts,
+        #so a renamed player keeps their real debut
+        for r in cargo(tables='ScoreboardPlayers=SP,PlayerRedirects=PR,Tournaments=T',
+                       join_on='SP.Link=PR.AllName,SP.OverviewPage=T.OverviewPage',
                        fields='PR.OverviewPage=page,MIN(SP.DateTime_UTC)=first',
-                       where=_or('PR.OverviewPage', batch), group_by='PR.OverviewPage'):
+                       where=f'({_or("PR.OverviewPage", batch)}) AND {TIER1_WHERE}', group_by='PR.OverviewPage'):
             if r.get('first'):
                 debut[r['page'].lower()] = int(r['first'][:4])
         time.sleep(1)

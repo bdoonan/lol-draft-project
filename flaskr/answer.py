@@ -25,6 +25,7 @@ FINISHED = ('won', 'lost')
 NEXT_STAGE = {'year': 'event', 'event': 'blue', 'blue': 'red', 'red': 'won'}
 #short labels for the role tag on each pick, in the db's column order
 ROLE_NAMES = ('TOP', 'JNG', 'MID', 'BOT', 'SUP')
+FIVE_BANS_FROM = 2017  # the first season with 5 bans per team
 #db champion names that don't match the image file names
 SPLASH_ALIASES = {'wukong': 'MonkeyKing', 'nunu&willump': 'Nunu', 'renataglasc': 'Renata'}
 #data dragon ids are case sensitive, these are the ones that aren't just a capitalized first letter
@@ -365,12 +366,14 @@ def draft(game):
     """the board: picks in role order, each with its role and (when known) its place in the draft"""
     order = game['pick_order']
     out = {'has_order': bool(order)}
+    #before 2017 each team only had 3 bans, the database's 4th and 5th are empty placeholders
+    ban_count = 3 if game['year'] < FIVE_BANS_FROM else 5
     for side in SIDES:
         place = {role: n for n, role in enumerate(order[side], 1)} if order else {}
         out[side] = {
             'picks': [{'url': splash_url(champ), 'role': i, 'role_name': ROLE_NAMES[i], 'pick': place.get(i)}
                       for i, champ in enumerate(game[side]['picks'])],
-            'bans': [icon_url(c) for c in game[side]['bans']],
+            'bans': [icon_url(c) for c in game[side]['bans'][:ban_count]],
         }
     return out
 

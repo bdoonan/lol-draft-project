@@ -109,6 +109,10 @@
       eventPicker.clear();
       teamPicker.clear();
       render();
+      //take the winner straight to the vod (only right after the winning guess, not when reopening a finished game)
+      if (state.stage === 'won') {
+        requestAnimationFrame(() => $('vod').scrollIntoView({ behavior: 'smooth', block: 'center' }));
+      }
     } catch (e) {
       setStatus(e.message);
     } finally {

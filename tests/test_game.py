@@ -453,6 +453,16 @@ def test_draft_order_on_the_board(client, app):
     assert '>B1<' in html and '>R5<' in html
 
 
+def test_three_bans_before_2017(app):
+    from flaskr.answer import draft
+    def board(year):
+        team = {'picks': ['ahri'] * 5, 'bans': ['jax', 'lulu', 'zed', 'none', 'none']}
+        with app.test_request_context():
+            return draft({'year': year, 'pick_order': None, 'blue': team, 'red': team})
+    assert [len(board(2016)[s]['bans']) for s in ('blue', 'red')] == [3, 3]
+    assert [len(board(2017)[s]['bans']) for s in ('blue', 'red')] == [5, 5]
+
+
 def test_production_settings(app, monkeypatch):
     monkeypatch.delenv('SECRET_KEY', raising=False)
     monkeypatch.delenv('FLASK_DEBUG', raising=False)
