@@ -1,10 +1,13 @@
 #fills the data behind the hints from leaguepedia's cargo api:
-#  gameStats  - each game's post-game scoreboard (length, kills, gold, towers, dragons, barons, winner)
-#  playerInfo - each player's nationality and debut year (first pro game leaguepedia has a scoreboard for)
+#  gameStats   - each game's post-game team totals (length, winner, kills, gold, towers, dragons, barons, ...)
+#  playerStats - each player's line on the post-game screen (k/d/a, gold, cs, damage, vision, items)
+#  playerInfo  - each player's nationality and debut year (first pro game leaguepedia has a scoreboard for)
 #run from the project root after scraping (the scraper also runs it for the games it adds):
 #  python -m flaskr.hintdata            fill whatever is missing
 #  python -m flaskr.hintdata --refresh  look every player up again (e.g. after leaguepedia fixes a country)
+#then python -m flaskr.items downloads the icons of any new items
 import argparse
+import re
 import sqlite3
 import sys
 import time
@@ -18,17 +21,32 @@ except ImportError:
     from tournaments import tournament_urls
 
 BATCH = 40  # names per query, keeps the url well under the api's length limit
-SIDE_FIELDS = ('kills', 'gold', 'towers', 'dragons', 'barons')
-#the scoreboard fields added to a ScoreboardGames (SG) query, also used by the scraper
+#team totals: our name -> leaguepedia's ScoreboardGames field (Team1<field> / Team2<field>).
+#older games are missing some (no voidgrubs before 2024, no kills or gold for most 2013-15 games), those are NULL
+SIDE_FIELDS = {'kills': 'Kills', 'gold': 'Gold', 'towers': 'Towers', 'inhibitors': 'Inhibitors', 'dragons': 'Dragons',
+               'elders': 'Elders', 'barons': 'Barons', 'heralds': 'RiftHeralds', 'voidgrubs': 'VoidGrubs',
+               'atakhans': 'Atakhans'}
 SG_STAT_FIELDS = ('SG.Gamelength=len,SG.Gamelength_Number=lennum,SG.Winner=win,SG.Team1Picks=p1,SG.Team2Picks=p2,'
-                  + ','.join(f'SG.Team{n}{f.capitalize()}={f}{n}' for f in SIDE_FIELDS for n in (1, 2)))
+                  + ','.join(f'SG.Team{n}{lp}={f}{n}' for f, lp in SIDE_FIELDS.items() for n in (1, 2)))
 STAT_COLUMNS = ('length', 'winner') + tuple(f'{side}{f.capitalize()}' for f in SIDE_FIELDS for side in ('blue', 'red'))
+#each player's line on the post-game screen, from ScoreboardPlayers (SP)
+SP_FIELDS = ('SP.GameId=gid,SP.Side=side,SP.Role=role,SP.Kills=kills,SP.Deaths=deaths,SP.Assists=assists,SP.Gold=gold,'
+             'SP.CS=cs,SP.DamageToChampions=damage,SP.VisionScore=vision,SP.Items=items,SP.Trinket=trinket')
+PLAYER_NUMBERS = ('kills', 'deaths', 'assists', 'gold', 'cs', 'damage', 'vision')
+ROLES = ('Top', 'Jungle', 'Mid', 'Bot', 'Support')  # the database's role order
 
 
 def create_tables(conn):
     conn.execute('CREATE TABLE IF NOT EXISTS playerInfo (name TEXT PRIMARY KEY, country TEXT, debut INTEGER)')
-    conn.execute('CREATE TABLE IF NOT EXISTS gameStats (id INTEGER PRIMARY KEY, length TEXT, winner TEXT, '
-                 + ', '.join(f'{c} INTEGER' for c in STAT_COLUMNS[2:]) + ')')
+    conn.execute('CREATE TABLE IF NOT EXISTS gameStats (id INTEGER PRIMARY KEY, length TEXT, winner TEXT)')
+    #columns added after the table was first made are added to existing databases here
+    have = {r[1] for r in conn.execute('PRAGMA table_info(gameStats)')}
+    for column in STAT_COLUMNS[2:]:
+        if column not in have:
+            conn.execute(f'ALTER TABLE gameStats ADD COLUMN {column} INTEGER')
+    conn.execute('CREATE TABLE IF NOT EXISTS playerStats (id INTEGER, side TEXT, role INTEGER, '
+                 + ', '.join(f'{c} INTEGER' for c in PLAYER_NUMBERS)
+                 + ', items TEXT, trinket TEXT, PRIMARY KEY (id, side, role))')
 
 
 def _int(value):
@@ -43,7 +61,7 @@ def stats_row(game, swapped=False):
     blue, red = ('2', '1') if swapped else ('1', '2')
     winner = {blue: 'blue', red: 'red'}.get((game.get('win') or '').strip())
     out = {'length': (game.get('len') or '').strip() or None, 'winner': winner}
-    for f in SIDE_FIELDS:
+    for f in SIDE_FIELDS:  # the query names these <field>1 / <field>2
         out[f'blue{f.capitalize()}'] = _int(game.get(f'{f}{blue}'))
         out[f'red{f.capitalize()}'] = _int(game.get(f'{f}{red}'))
     return out
@@ -55,19 +73,49 @@ def save_stats(conn, game_id, stats):
                  (game_id, *(stats[c] for c in STAT_COLUMNS)))
 
 
+def item_name(name):
+    """leaguepedia marks versions of reworked items with a patch range, 'Rod of Ages (0.0 - 12.21)' -> 'Rod of Ages'"""
+    return re.sub(r'\s*\([\d. -]+\)$', '', (name or '').strip())
+
+
+def player_row(p):
+    """a ScoreboardPlayers row -> {column: value}, items as 6 ';' separated slots (empty slots kept)"""
+    out = {c: _int(p.get(c)) for c in PLAYER_NUMBERS}
+    items = [item_name(i) for i in (p.get('items') or '').split(';')]
+    out['items'] = ';'.join((items + [''] * 6)[:6]) if any(items) else None
+    out['trinket'] = item_name(p.get('trinket')) or None
+    return out
+
+
+def save_players(conn, game_id, players):
+    """players: {(side, role index): player_row}"""
+    cols = ('id', 'side', 'role') + PLAYER_NUMBERS + ('items', 'trinket')
+    for (side, role), row in players.items():
+        conn.execute(f'INSERT OR REPLACE INTO playerStats({", ".join(cols)}) VALUES ({", ".join("?" * len(cols))})',
+                     (game_id, side, role, *(row[c] for c in cols[3:])))
+
+
 def picks_key(game):
     return draft_key([normalize(c) for c in (game['p1'] or '').split(',')],
                      [normalize(c) for c in (game['p2'] or '').split(',')])
 
 
+def match_players(players, swapped):
+    """a game's ScoreboardPlayers rows -> {(side, role index): row}, with team 1 as blue (or red when swapped)"""
+    sides = {'1': 'red' if swapped else 'blue', '2': 'blue' if swapped else 'red'}
+    return {(sides[p['side']], ROLES.index(p['role'])): player_row(p)
+            for p in players if p.get('side') in sides and p.get('role') in ROLES}
+
+
 def fill_stats(conn, tournaments=None):
-    """stats for every game that has none, matched to leaguepedia's games by the two drafts"""
+    """the post-game screen (team totals and every player's line) for every game that doesn't have it yet,
+    matched to leaguepedia's games by the two drafts"""
     create_tables(conn)
     todo = {}
     for gid, tournament, *champs in conn.execute(
             'SELECT g.id, g.tournament, b.top, b.jg, b.mid, b.adc, b.sup, r.top, r.jg, r.mid, r.adc, r.sup FROM game g '
             'JOIN blueTeam b ON b.id = g.id JOIN redTeam r ON r.id = g.id '
-            'WHERE g.id NOT IN (SELECT id FROM gameStats)'):
+            'WHERE g.id NOT IN (SELECT id FROM gameStats) OR g.id NOT IN (SELECT id FROM playerStats)'):
         if tournaments is None or tournament in tournaments:
             todo.setdefault(tournament, {})[draft_key(champs[:5], champs[5:])] = gid
     if not todo:
@@ -80,24 +128,31 @@ def fill_stats(conn, tournaments=None):
         if tournament not in urls:
             print(f'  {tournament}: no leaguepedia page known, {len(drafts)} games skipped')
             continue
+        where = page_filter(urls[tournament])
         try:
-            games = cargo(tables='ScoreboardGames=SG', fields='SG.GameId=gid,' + SG_STAT_FIELDS,
-                          where=page_filter(urls[tournament]))
+            games = cargo(tables='ScoreboardGames=SG', fields='SG.GameId=gid,' + SG_STAT_FIELDS, where=where)
+            time.sleep(1)
+            #ScoreboardPlayers has the same OverviewPage / DateTime_UTC fields the page filter uses
+            players = cargo(tables='ScoreboardPlayers=SP', fields=SP_FIELDS, where=where.replace('SG.', 'SP.'))
         except RuntimeError as e:
             print(f'  {tournament}: {e}, skipped')
             continue
+        by_game = {}
+        for p in players:
+            by_game.setdefault(p['gid'], []).append(p)
         #a remake can share a draft with the real game, the longer one is the real one
         games.sort(key=lambda g: float(g.get('lennum') or 0))
         found = {}
         for g in games:
             key = picks_key(g)
-            if key in drafts:
-                found[drafts[key]] = stats_row(g)
-            elif key[::-1] in drafts:
-                found[drafts[key[::-1]]] = stats_row(g, swapped=True)
+            for swapped, k in ((False, key), (True, key[::-1])):
+                if k in drafts:
+                    found[drafts[k]] = (stats_row(g, swapped), match_players(by_game.get(g['gid'], []), swapped))
+                    break
         with conn:
-            for game_id, stats in found.items():
+            for game_id, (stats, game_players) in found.items():
                 save_stats(conn, game_id, stats)
+                save_players(conn, game_id, game_players)
         filled += len(found)
         missing = len(drafts) - len(found)
         print(f'  {tournament}: {len(found)} games' + (f', {missing} not matched' if missing else ''))

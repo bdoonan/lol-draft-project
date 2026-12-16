@@ -236,14 +236,56 @@ def hints_available(state, answer):
     return max(0, hints_unlocked(misses(state, answer)) - state['hints'])
 
 
-def stats_hint(game_id):
-    """the post-game scoreboard without any names, or None if it isn't in the database"""
-    stats = db.game_stats(game_id)
-    if not stats:
+#the team rows of the post-game screen, in order: (gameStats column suffix, label)
+POSTGAME_ROWS = (('Gold', 'Gold'), ('Towers', 'Turrets'), ('Inhibitors', 'Inhibitors'), ('Dragons', 'Drakes'),
+                 ('Elders', 'Elder dragons'), ('Barons', 'Barons'), ('Heralds', 'Rift heralds'),
+                 ('Voidgrubs', 'Voidgrubs'), ('Atakhans', 'Atakhan'))
+
+
+def item_url(name):
+    """downloaded by python -m flaskr.items"""
+    return _static_image('items', team_slug(name)) if name else None
+
+
+def _total(players, key):
+    """a team total from its players' lines, None unless all five have it"""
+    values = [p.get(key) for p in players]
+    return sum(values) if len(values) == 5 and None not in values else None
+
+
+def stats_hint(game):
+    """the post-game screen without team or player names, or None if it isn't in the database:
+    the result and game time, team totals, and each champion's k/d/a, cs, gold, damage and items"""
+    stats = db.game_stats(game['id'])
+    lines = db.player_stats(game['id'])
+    if not stats and not lines:
         return None
-    side = lambda s: {'kills': stats[f'{s}Kills'], 'gold': gold_label(stats[f'{s}Gold']), 'towers': stats[f'{s}Towers'],
-                      'dragons': stats[f'{s}Dragons'], 'barons': stats[f'{s}Barons']}
-    return {'length': stats['length'], 'winner': stats['winner'], 'blue': side('blue'), 'red': side('red')}
+    stats = stats or {}
+    out = {'length': stats.get('length'), 'winner': stats.get('winner')}
+    for side in SIDES:
+        players = [lines.get((side, i)) or {} for i in range(5)]
+        team = {
+            #most 2013-15 games only have kills and gold per player, so the totals are added up from them
+            'kills': stats.get(f'{side}Kills') if stats.get(f'{side}Kills') is not None else _total(players, 'kills'),
+            'deaths': _total(players, 'deaths'),
+            'assists': _total(players, 'assists'),
+        }
+        gold = stats.get(f'{side}Gold') if stats.get(f'{side}Gold') is not None else _total(players, 'gold')
+        rows = {key.lower(): stats.get(f'{side}{key}') for key, _ in POSTGAME_ROWS}
+        rows['gold'] = gold_label(gold) if gold is not None else None
+        team['rows'] = rows
+        team['players'] = [{
+            'champion': icon_url(champ),
+            **{k: p.get(k) for k in ('kills', 'deaths', 'assists', 'cs', 'damage', 'vision')},
+            'gold': gold_label(p['gold']) if p.get('gold') is not None else None,
+            'goldValue': p.get('gold'),
+            'items': [{'name': i, 'icon': item_url(i)} if i else None for i in (p.get('items') or '').split(';')]
+                     if p.get('items') else [],
+            'trinket': {'name': p['trinket'], 'icon': item_url(p['trinket'])} if p.get('trinket') else None,
+        } for champ, p in zip(game[side]['picks'], players)]
+        out[side] = team
+    out['rowLabels'] = [[key.lower(), label] for key, label in POSTGAME_ROWS]
+    return out
 
 
 def roster_hint(game):
@@ -261,7 +303,7 @@ def hint_data(slug, state, game):
     tiers = HINT_TIERS[:shown]
     out = {}
     if 'stats' in tiers:
-        out['stats'] = stats_hint(game['id'])
+        out['stats'] = stats_hint(game)
     if 'roster' in tiers:
         out['roster'] = roster_hint(game)
     if 'names' in tiers:

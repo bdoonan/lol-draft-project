@@ -46,6 +46,7 @@ python -m flaskr.scraper 2027   # after adding the new tournaments to flaskr/tou
                                 # also fills the hint data for the new games (python -m flaskr.hintdata does it on its own)
 python -m flaskr.draftorder     # pick order for the new games
 python -m flaskr.logos          # logos for any new teams
+python -m flaskr.items          # icons for any new items in the post-game hint
 python -m pytest tests
 git add test.db flaskr/static/images && git commit -m "Add <tournament>" && git push
 ```

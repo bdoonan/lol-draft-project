@@ -204,41 +204,126 @@
     button.title = 'The first hint unlocks after ' + state.hintAfter + ' wrong guesses, then one more per wrong guess';
   }
 
-  //the post-game screen: victory / defeat for each side, kills in the middle, then gold, towers, dragons and barons
+  //the post-game screen like the broadcast shows it, without team or player names:
+  //result, kills and game time on top, team totals on the left, damage per champion on the right, item builds below.
+  //old games don't have every stat on leaguepedia, anything missing for both sides is left out
   function renderPostStats(stats) {
     const box = $('poststats');
     box.hidden = false;
     if (!stats) {
-      box.replaceChildren(el('div', 'poststats-none', 'No post-game stats for this match'));
+      box.replaceChildren(el('div', 'ps-none', 'No post-game stats for this match'));
       return;
     }
-    const side = s => {
-      const won = stats.winner === s;
-      const col = el('div', 'poststats-side ' + s);
-      col.append(el('div', 'poststats-result ' + (won ? 'victory' : 'defeat'),
-                    stats.winner ? (won ? 'VICTORY' : 'DEFEAT') : ''));
-      col.append(el('div', 'poststats-side-name', s === 'blue' ? 'Blue side' : 'Red side'));
-      return col;
-    };
-    const val = v => (v === null || v === undefined ? '?' : String(v));
-    const header = el('div', 'poststats-header');
-    const score = el('div', 'poststats-score');
-    score.append(el('span', 'blue', val(stats.blue.kills)), el('span', 'poststats-swords', '⚔'),
-                 el('span', 'red', val(stats.red.kills)));
-    const middle = el('div', 'poststats-middle');
-    middle.append(score, el('div', 'poststats-length', stats.length || '?'));
-    header.append(side('blue'), middle, side('red'));
+    const has = v => v !== null && v !== undefined;
+    const val = v => (has(v) ? String(v) : '?');
+    const tone = s => (stats.winner === s ? ' ps-win' : '');
+    const result = s => (stats.winner ? (stats.winner === s ? 'WIN' : 'LOSS') : '');
 
-    const rows = el('div', 'poststats-rows');
-    //old games don't always have every stat on leaguepedia, rows with nothing for either side are left out
-    const known = key => [stats.blue[key], stats.red[key]].some(v => v !== null && v !== undefined && v !== '?');
-    [['gold', 'Gold'], ['towers', 'Towers'], ['dragons', 'Dragons'], ['barons', 'Barons']].filter(([key]) => known(key)).forEach(([key, label]) => {
-      const row = el('div', 'poststats-row');
-      row.append(el('span', 'blue', val(stats.blue[key])), el('span', 'poststats-label', label),
-                 el('span', 'red', val(stats.red[key])));
-      rows.append(row);
+    //top bar: side, win/loss, kills | game time | kills, win/loss, side
+    const header = el('div', 'ps-header');
+    const sideBlock = s => {
+      const b = el('div', 'ps-team ' + s);
+      b.append(el('div', 'ps-team-name', s === 'blue' ? 'BLUE' : 'RED'), el('div', 'ps-team-sub', 'SIDE'));
+      return b;
+    };
+    const time = el('div', 'ps-time');
+    time.append(el('div', 'ps-time-value', stats.length || '?'), el('div', 'ps-time-label', 'GAMETIME'));
+    header.append(sideBlock('blue'), el('div', 'ps-result' + tone('blue'), result('blue')),
+                  el('div', 'ps-kills' + tone('blue'), val(stats.blue.kills)), time,
+                  el('div', 'ps-kills' + tone('red'), val(stats.red.kills)),
+                  el('div', 'ps-result' + tone('red'), result('red')), sideBlock('red'));
+
+    //team totals
+    const table = el('div', 'ps-table');
+    const row = (b, label, r) => {
+      const line = el('div', 'ps-row');
+      line.append(el('span', 'ps-val' + tone('blue'), b), el('span', 'ps-label', label), el('span', 'ps-val' + tone('red'), r));
+      table.append(line);
+    };
+    const kda = t => (has(t.kills) && has(t.deaths) && has(t.assists) ? t.kills + '/' + t.deaths + '/' + t.assists : null);
+    if (kda(stats.blue) || kda(stats.red)) row(val(kda(stats.blue)), 'KDA', val(kda(stats.red)));
+    stats.rowLabels.forEach(([key, label]) => {
+      if (has(stats.blue.rows[key]) || has(stats.red.rows[key])) row(val(stats.blue.rows[key]), label, val(stats.red.rows[key]));
     });
-    box.replaceChildren(el('div', 'poststats-title', 'Post-game'), header, rows);
+
+    //bars per champion: damage to champions, or gold / cs for games from before leaguepedia had damage
+    const all = stats.blue.players.concat(stats.red.players);
+    const metric = [['damage', 'Damage dealt to champions'], ['goldValue', 'Gold earned'], ['cs', 'Minions killed']]
+      .find(([key]) => all.every(p => has(p[key])));
+    const body = el('div', 'ps-body');
+    body.append(table);
+    if (metric) {
+      const [key, title] = metric;
+      const most = Math.max(...all.map(p => p[key]), 1);
+      const short = v => (v >= 1000 ? (v / 1000).toFixed(1) + 'K' : String(v));
+      const bars = el('div', 'ps-bars');
+      bars.append(el('div', 'ps-section-title', title));
+      for (let i = 0; i < 5; i++) {
+        const line = el('div', 'ps-bar-row');
+        ['blue', 'red'].forEach(s => {
+          const p = stats[s].players[i];
+          const half = el('div', 'ps-bar-half ' + s);
+          const fill = el('div', 'ps-bar-fill' + tone(s));
+          fill.style.width = (p[key] / most * 100) + '%';
+          const track = el('div', 'ps-bar-track');
+          track.append(fill);
+          const text = el('div', 'ps-bar-text');
+          text.append(el('span', 'ps-bar-value', short(p[key])), track);
+          half.append(champIcon(p.champion), text);
+          line.append(half);
+        });
+        bars.append(line);
+      }
+      body.append(bars);
+    }
+
+    //item builds, each champion's line: k/d/a, cs, then six item slots and the trinket
+    const builds = el('div', 'ps-builds');
+    if (all.some(p => p.items.length || p.trinket)) {
+      builds.append(el('div', 'ps-section-title', 'Item builds'));
+      for (let i = 0; i < 5; i++) {
+        const line = el('div', 'ps-build-row');
+        ['blue', 'red'].forEach(s => {
+          const p = stats[s].players[i];
+          const half = el('div', 'ps-build ' + s);
+          const info = el('div', 'ps-build-info');
+          info.append(el('span', 'ps-build-kda', has(p.kills) ? p.kills + '/' + p.deaths + '/' + p.assists : ''),
+                      el('span', 'ps-build-cs', has(p.cs) ? p.cs + ' CS' : ''));
+          const items = el('div', 'ps-items');
+          for (let slot = 0; slot < 6; slot++) items.append(itemIcon(p.items[slot]));
+          items.append(itemIcon(p.trinket, 'trinket'));
+          half.append(champIcon(p.champion), info, items);
+          line.append(half);
+        });
+        builds.append(line);
+      }
+    }
+    box.replaceChildren(header, el('div', 'ps-band', 'POST-GAME'), body, builds);
+  }
+
+  function champIcon(url) {
+    const img = document.createElement('img');
+    img.className = 'ps-champ';
+    img.src = url;
+    img.alt = '';
+    return img;
+  }
+
+  //an empty slot, or the item's icon with its name on hover (just the name when the icon wasn't downloaded)
+  function itemIcon(item, extra) {
+    const slot = el('div', 'ps-item' + (extra ? ' ' + extra : ''));
+    if (!item) return slot;
+    slot.title = item.name;
+    if (item.icon) {
+      const img = document.createElement('img');
+      img.src = item.icon;
+      img.alt = item.name;
+      img.onerror = () => { img.remove(); slot.textContent = item.name.slice(0, 2); };
+      slot.append(img);
+    } else {
+      slot.textContent = item.name.slice(0, 2);
+    }
+    return slot;
   }
 
   function showPlayerInfo(side, index, player) {
@@ -284,7 +369,9 @@
 
   function showPlayer(side, index, name) {
     const el = $(side + '-player-' + index);
-    el.textContent = name;
+    //leaguepedia tells players with the same name apart by their real name, 'Emperor (Kim Jin-hyun)' -> 'Emperor'
+    el.textContent = name.replace(/\s*\(.*\)$/, '');
+    el.title = name;
     el.hidden = false;
   }
 

@@ -104,6 +104,15 @@ def game_stats(game_id):
     return {k: row[k] for k in row.keys() if k != 'id'} if row else None
 
 
+def player_stats(game_id):
+    """{(side, role index): row} of each player's post-game line, empty if it hasn't been filled"""
+    try:
+        rows = get_db().execute('SELECT * FROM playerStats WHERE id = ?', (game_id,)).fetchall()
+    except sqlite3.OperationalError:  # table not created yet
+        return {}
+    return {(r['side'], r['role']): {k: r[k] for k in r.keys() if k not in ('id', 'side', 'role')} for r in rows}
+
+
 def player_info(names):
     """{name: (country, debut year)} for the names that have been filled (python -m flaskr.hintdata)"""
     names = [n for n in names if n]

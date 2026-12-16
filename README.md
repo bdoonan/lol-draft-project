@@ -36,11 +36,16 @@ The scraped match history lists picks by role, so the order teams picked in come
 
 **Hints (updated 12/2026)**
 One Hint button unlocks three hints in turn. Each hint covers both teams. The first unlocks after 2 wrong guesses and each further wrong guess unlocks the next (`HINT_AFTER` / `HINT_TIERS` in `flaskr/game.py`):
-1. The post-game scoreboard, without team or player names: game length, kills, gold, towers, dragons, barons, and which side won.
+1. The post-game screen, laid out like the broadcast's but without team or player names:
+   - Which side won, the kill score and the game time.
+   - Team totals: KDA, gold, turrets, inhibitors, drakes, elders, barons, heralds, voidgrubs and Atakhan.
+   - Bars for each champion's damage to champions. Older games without damage data show gold or CS instead.
+   - Each champion's item build, with K/D/A and CS.
+   - Stats Leaguepedia doesn't have for a game are left out. Team kills and gold are added up from the player lines when the team totals are missing (most 2013–15 games).
 2. Every player's nationality (with a flag from flagcdn.com) and debut year, shown under their pick.
 3. One player's name from each team (the same player all day).
 
-The finished game shows all three. The data comes from `python -m flaskr.hintdata`. It fills a `gameStats` table from Leaguepedia's `ScoreboardGames` (games matched on each side's champions, like the draft order) and a `playerInfo` table from `Players` / `PlayerRedirects`. The debut year is the player's first game with a Leaguepedia scoreboard, or their first year in this database if that is earlier. Re-running it only fills what's missing (`--refresh` looks every player up again), and the scraper runs it for the games it adds. A game without stats shows "No post-game stats", and a player without data shows "Unknown · Debut ?".
+The finished game shows all three. The data comes from `python -m flaskr.hintdata`. It fills `gameStats` (team totals) from Leaguepedia's `ScoreboardGames` and `playerStats` (each player's line and items) from `ScoreboardPlayers`, with games matched on each side's champions like the draft order. Item icons are downloaded into `flaskr/static/images/items/` by `python -m flaskr.items`, the same way the logos are. It also fills a `playerInfo` table from `Players` / `PlayerRedirects`. The debut year is the player's first game with a Leaguepedia scoreboard, or their first year in this database if that is earlier. Re-running it only fills what's missing (`--refresh` looks every player up again), and the scraper runs it for the games it adds. A game without stats shows "No post-game stats", and a player without data shows "Unknown · Debut ?".
 
 **Logos and VODs**
 - Team logos: run `python -m flaskr.logos` from the project root after scraping new tournaments. It downloads each team's "logo square" image from Leaguepedia (128px) into `flaskr/static/images/teams/` and skips teams it already has. They appear in the team boxes once a team is guessed and on the end screen.

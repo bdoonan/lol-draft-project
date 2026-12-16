@@ -726,136 +726,295 @@ img.two.phase-gap {
     border-radius: 1px;
 }
 
-/* hint 1: the post-game scoreboard, styled like the client's end of game screen */
+/* hint 1: the post-game screen, styled like the broadcast's end of game screen (dark with gold, the winner in peach) */
 .poststats {
     width: 100%;
-    max-width: 560px;
-    background: linear-gradient(180deg, #0a1428 0%, #091428 60%, #0a0f1a 100%);
-    border: 1px solid #785a28;
+    max-width: 780px;
+    background: radial-gradient(ellipse at 70% 120%, rgba(120, 90, 50, 0.35), transparent 60%),
+                linear-gradient(180deg, #1c1712 0%, #120f0c 100%);
+    border: 1px solid rgba(240, 217, 181, 0.25);
     border-radius: 2px;
-    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.4);
-    padding: 12px 16px 14px;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
     font-variant-numeric: tabular-nums;
+    color: #f5f0e8;
+    overflow: hidden;
 }
 
-.poststats-title {
-    text-align: center;
-    color: #c8aa6e;
-    font-size: 12px;
-    letter-spacing: 3px;
-    text-transform: uppercase;
-    margin-bottom: 8px;
-}
-
-.poststats-none {
+.ps-none {
+    padding: 14px;
     text-align: center;
     color: #9ca3af;
 }
 
-.poststats-header {
+.ps-win {
+    color: #f3c99a !important;
+}
+
+.ps-header {
     display: grid;
-    grid-template-columns: 1fr auto 1fr;
+    grid-template-columns: auto auto 1fr auto 1fr auto auto;
     align-items: center;
-    gap: 12px;
-    padding-bottom: 10px;
-    border-bottom: 1px solid rgba(200, 170, 110, 0.3);
+    gap: 10px;
+    padding: 12px 16px 10px;
 }
 
-.poststats-side {
-    padding: 6px 10px;
-    border-radius: 2px;
+.ps-team {
+    padding: 4px 8px;
+    line-height: 1;
 }
 
-.poststats-side.blue {
+.ps-team.blue {
     border-left: 4px solid #3b82f6;
-    background: linear-gradient(90deg, rgba(59, 130, 246, 0.25), transparent);
 }
 
-.poststats-side.red {
-    text-align: right;
+.ps-team.red {
     border-right: 4px solid #ef4444;
-    background: linear-gradient(270deg, rgba(239, 68, 68, 0.25), transparent);
+    text-align: right;
 }
 
-.poststats-result {
-    font-size: 22px;
+.ps-team-name {
+    font-size: 26px;
     font-weight: 800;
-    letter-spacing: 2px;
+    letter-spacing: 1px;
 }
 
-.poststats-result.victory {
-    color: #f0e6d2;
-    text-shadow: 0 0 8px rgba(200, 170, 110, 0.8);
+.ps-team-sub {
+    font-size: 11px;
+    letter-spacing: 3px;
+    color: #a89f91;
 }
 
-.poststats-result.defeat {
-    color: #8a8a8a;
+.ps-result {
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    color: #d6d0c6;
 }
 
-.poststats-side-name {
-    font-size: 12px;
-    color: #a09b8c;
-}
-
-.poststats-middle {
+.ps-kills {
+    font-size: 44px;
+    font-weight: 800;
     text-align: center;
 }
 
-.poststats-score {
+.ps-time {
+    text-align: center;
+    padding: 0 14px;
+    border-left: 2px solid rgba(240, 217, 181, 0.35);
+    border-right: 2px solid rgba(240, 217, 181, 0.35);
+}
+
+.ps-time-value {
+    font-size: 40px;
+    font-weight: 800;
+    line-height: 1;
+}
+
+.ps-time-label {
+    font-size: 12px;
+    letter-spacing: 2px;
+    color: #d6d0c6;
+}
+
+.ps-band {
+    background: linear-gradient(90deg, rgba(240, 217, 181, 0.15), #f0d9b5 15%, #f0d9b5 85%, rgba(240, 217, 181, 0.15));
+    color: #1c1712;
+    text-align: center;
+    font-weight: 700;
+    letter-spacing: 3px;
+    font-size: 13px;
+    padding: 4px 0;
+}
+
+.ps-body {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    padding: 10px 16px;
+}
+
+.ps-row {
+    display: grid;
+    grid-template-columns: 1fr 1.4fr 1fr;
+    align-items: center;
+    padding: 5px 0;
+    border-bottom: 1px solid rgba(240, 217, 181, 0.18);
+}
+
+.ps-val {
+    text-align: center;
+    font-size: 18px;
+    font-weight: 800;
+}
+
+.ps-label {
+    text-align: center;
+    font-size: 12px;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    color: #e8e2d8;
+}
+
+.ps-section-title {
+    text-align: center;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    margin-bottom: 6px;
+}
+
+.ps-bar-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin-bottom: 4px;
+}
+
+.ps-bar-half {
     display: flex;
     align-items: center;
-    gap: 10px;
-    font-size: 30px;
+    gap: 6px;
+}
+
+.ps-bar-half.red {
+    flex-direction: row-reverse;
+}
+
+.ps-bar-text {
+    flex: 1;
+}
+
+.ps-bar-half.red .ps-bar-text {
+    text-align: right;
+}
+
+.ps-bar-value {
+    font-size: 13px;
     font-weight: 700;
 }
 
-.poststats-score .blue, .poststats-row .blue {
-    color: #60a5fa;
+.ps-bar-track {
+    height: 7px;
+    margin-top: 2px;
+    display: flex;
 }
 
-.poststats-score .red, .poststats-row .red {
-    color: #f87171;
+.ps-bar-half.red .ps-bar-track {
+    justify-content: flex-end;
 }
 
-.poststats-swords {
-    font-size: 18px;
-    color: #c8aa6e;
+.ps-bar-fill {
+    background: #e8e2d8;
 }
 
-.poststats-length {
-    font-size: 14px;
-    color: #a09b8c;
+.ps-bar-fill.ps-win {
+    background: #f3c99a;
 }
 
-.poststats-rows {
-    margin-top: 8px;
+.ps-champ {
+    width: 28px;
+    height: 28px;
+    border: 1px solid rgba(240, 217, 181, 0.4);
+    border-radius: 2px;
+    flex-shrink: 0;
 }
 
-.poststats-row {
+.ps-builds {
+    padding: 0 16px 12px;
+}
+
+.ps-builds:empty {
+    display: none;
+}
+
+.ps-build-row {
     display: grid;
-    grid-template-columns: 1fr auto 1fr;
-    gap: 12px;
-    padding: 3px 0;
-    font-size: 16px;
-    font-weight: 600;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    padding: 4px 0;
+    border-top: 1px solid rgba(240, 217, 181, 0.12);
 }
 
-.poststats-row .blue {
+.ps-build {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.ps-build.red {
+    flex-direction: row-reverse;
+}
+
+.ps-build-info {
+    display: flex;
+    flex-direction: column;
+    min-width: 58px;
+    font-size: 12px;
+    line-height: 1.2;
+}
+
+.ps-build.red .ps-build-info {
     text-align: right;
 }
 
-.poststats-row .red {
-    text-align: left;
+.ps-build-kda {
+    font-weight: 700;
 }
 
-.poststats-label {
-    min-width: 80px;
+.ps-build-cs {
+    color: #a89f91;
+}
+
+.ps-items {
+    display: flex;
+    gap: 2px;
+}
+
+.ps-build.red .ps-items {
+    flex-direction: row-reverse;
+}
+
+.ps-item {
+    width: 24px;
+    height: 24px;
+    background: rgba(0, 0, 0, 0.45);
+    border: 1px solid rgba(240, 217, 181, 0.2);
+    border-radius: 2px;
+    font-size: 9px;
+    line-height: 22px;
     text-align: center;
-    font-size: 12px;
-    color: #c8aa6e;
-    text-transform: uppercase;
-    letter-spacing: 1px;
-    align-self: center;
+    overflow: hidden;
+    color: #a89f91;
+}
+
+.ps-item img {
+    width: 100%;
+    height: 100%;
+    display: block;
+}
+
+.ps-item.trinket {
+    border-radius: 50%;
+    margin: 0 2px;
+}
+
+@media (max-width: 700px) {
+    .ps-header {
+        grid-template-columns: auto 1fr auto 1fr auto;
+    }
+    .ps-result {
+        display: none;
+    }
+    .ps-kills, .ps-time-value {
+        font-size: 28px;
+    }
+    .ps-team-name {
+        font-size: 18px;
+    }
+    .ps-body, .ps-build-row {
+        grid-template-columns: 1fr;
+    }
 }
 
 .view-toggle {

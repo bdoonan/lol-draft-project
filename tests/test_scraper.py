@@ -77,3 +77,15 @@ def test_hint_stats_rows():
     hintdata.create_tables(conn)
     hintdata.save_stats(conn, 7, stats)
     assert conn.execute('SELECT winner, blueKills, redBarons FROM gameStats WHERE id = 7').fetchone() == ('blue', 21, None)
+
+
+def test_post_game_player_rows():
+    from flaskr import hintdata
+    assert hintdata.item_name('Trinity Force (0.9.25.21 - 10.22)') == 'Trinity Force'
+    assert hintdata.item_name("Mercury's Treads - Distortion") == "Mercury's Treads - Distortion"
+    rows = [{'side': '1', 'role': 'Mid', 'kills': '3', 'deaths': '', 'items': 'Sheen;;Doran\'s Ring', 'trinket': ''},
+            {'side': '2', 'role': 'Support', 'kills': '0', 'items': ''}]
+    players = hintdata.match_players(rows, swapped=True)
+    assert set(players) == {('red', 2), ('blue', 4)}
+    assert players[('red', 2)]['items'] == "Sheen;;Doran's Ring;;;" and players[('red', 2)]['deaths'] is None
+    assert players[('blue', 4)]['items'] is None and players[('blue', 4)]['trinket'] is None

@@ -39,6 +39,11 @@ GAME_ROWS = fixture_games()
 STATS_ROW = {'len': '31:04', 'lennum': '31.07', 'win': '2', 'kills1': '4', 'kills2': '21', 'gold1': '50130',
              'gold2': '60508', 'towers1': '3', 'towers2': '8', 'dragons1': '0', 'dragons2': '4', 'barons1': '1',
              'barons2': '', 'p1': 'Ahri', 'p2': 'Ahri'}
+#ScoreboardPlayers rows: every player 2/1/3 with 200 cs and 10k gold, blue's top has items, nobody has damage
+PLAYER_ROWS = [{'side': side, 'role': role, 'kills': '2', 'deaths': '1', 'assists': '3', 'gold': '10000', 'cs': '200',
+                'damage': '', 'vision': '', 'items': "Infinity Edge;;Rod of Ages (0.0 - 12.21)" if (side, role) == ('1', 'Top') else '',
+                'trinket': 'Oracle Lens'}
+               for side in ('1', '2') for role in ('Top', 'Jungle', 'Mid', 'Bot', 'Support')]
 
 
 @pytest.fixture
@@ -59,6 +64,7 @@ def app(tmp_path):
         #every game has post-game stats except game 1, and every player but the supports a nationality
         if gid != 1:
             hintdata.save_stats(conn, gid, hintdata.stats_row(STATS_ROW))
+            hintdata.save_players(conn, gid, hintdata.match_players(PLAYER_ROWS, swapped=False))
         for table in ('blueTeam', 'redTeam'):
             for i in range(4):
                 conn.execute('INSERT INTO playerInfo VALUES (?, ?, ?)', (f'{table}Player{gid}x{i}', 'South Korea', 2013))
@@ -313,10 +319,18 @@ def test_hints_unlock_in_tiers(client, app):
     #hint 1: the post-game stats, the old side parameter is ignored
     r = client.post('/api/lec/hint', json={'side': 'blue'})
     assert set(r.json['hints']) == {'stats'} and r.json['hintsUsed'] == 1
-    assert r.json['hints']['stats'] == {
-        'length': '31:04', 'winner': 'red',
-        'blue': {'kills': 4, 'gold': '50.1k', 'towers': 3, 'dragons': 0, 'barons': 1},
-        'red': {'kills': 21, 'gold': '60.5k', 'towers': 8, 'dragons': 4, 'barons': None}}
+    stats = r.json['hints']['stats']
+    assert stats['length'] == '31:04' and stats['winner'] == 'red'
+    assert stats['blue']['kills'] == 4 and stats['red']['kills'] == 21
+    #deaths and assists only come from the player lines
+    assert (stats['blue']['deaths'], stats['blue']['assists']) == (5, 15)
+    assert stats['blue']['rows']['gold'] == '50.1k' and stats['red']['rows']['towers'] == 8
+    assert stats['red']['rows']['barons'] is None and stats['red']['rows']['voidgrubs'] is None
+    top = stats['blue']['players'][0]
+    assert (top['kills'], top['cs'], top['gold'], top['damage']) == (2, 200, '10.0k', None)
+    assert [i and i['name'] for i in top['items']] == ['Infinity Edge', None, 'Rod of Ages', None, None, None]
+    assert top['trinket']['name'] == 'Oracle Lens' and stats['red']['players'][0]['items'] == []
+    assert 'TeamPlayer' not in str(stats) and 'Team' not in str(stats)
     assert client.post('/api/lec/hint', json={}).status_code == 403
     #hint 2: nationality and debut year of all ten players
     client.post('/api/lec/guess', json={'year': wrong[2]})
@@ -345,10 +359,15 @@ def test_hints_without_hint_data(client, app):
     """games the hint data hasn't been filled for, or a database without the tables"""
     from flaskr import answer as views, db
     with app.test_request_context():
-        assert views.stats_hint(1) is None
-        db.get_db().execute('DROP TABLE gameStats')
-        db.get_db().execute('DROP TABLE playerInfo')
-        assert db.game_stats(2) is None and db.player_info(['x']) == {}
+        game = db.get_game(1)
+        assert views.stats_hint(game) is None
+        #totals added up from the player lines when leaguepedia has none for the team (most 2013-15 games)
+        db.get_db().execute('UPDATE gameStats SET blueKills = NULL, blueGold = NULL WHERE id = 2')
+        stats = views.stats_hint(db.get_game(2))
+        assert stats['blue']['kills'] == 10 and stats['blue']['rows']['gold'] == '50.0k'
+        for table in ('gameStats', 'playerInfo', 'playerStats'):
+            db.get_db().execute(f'DROP TABLE {table}')
+        assert db.game_stats(2) is None and db.player_info(['x']) == {} and db.player_stats(2) == {}
 
 
 def test_old_hint_list_session_is_migrated(client, app):
