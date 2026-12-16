@@ -154,7 +154,7 @@
     if (state.blueTeam) header += ' · ' + state.blueTeam + ' vs ?';
     $('tourney-name').textContent = finished ? pretty(state.result.tournament) : header;
     if (state.blueTeam) showTeam('blue', state.blueTeam, state.blueLogo);
-    $('attempts').textContent = 'Attempts remaining: ' + state.attemptsLeft;
+    renderAttempts();
     $('year-picker').hidden = state.stage !== 'year';
     $('event-picker').hidden = state.stage !== 'event';
     $('team-picker').hidden = !teamStage;
@@ -176,6 +176,17 @@
     renderHints(finished);
     renderHistory();
     if (finished) renderResult();
+  }
+
+  //one circle per attempt, green until that guess is used up by a wrong answer, then red
+  function renderAttempts() {
+    const box = $('attempts');
+    const wrong = state.maxAttempts - state.attemptsLeft;
+    const dots = [];
+    for (let i = 0; i < state.maxAttempts; i++) dots.push(el('span', 'attempt-dot' + (i < wrong ? ' used' : '')));
+    box.replaceChildren(...dots);
+    box.setAttribute('aria-label', 'Attempts remaining: ' + state.attemptsLeft + ' of ' + state.maxAttempts);
+    box.title = 'Attempts remaining: ' + state.attemptsLeft;
   }
 
   //---------- hints (see HINT_TIERS in game.py) ----------

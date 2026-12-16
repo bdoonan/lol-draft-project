@@ -32,7 +32,7 @@
         <button type="submit" id="submit-btn">Submit</button>
       </form>
       <p id="status" class="status" role="status"></p>
-      <span id="attempts" class="attempts"></span>
+      <div id="attempts" class="attempts" role="img"></div>
     </div>
 
     <div>
@@ -40,10 +40,10 @@
       <button id="instructionsBtn" type="button">View Instructions</button>
     </div>
 
+    <div id="guess-history" class="guess-history"></div>
+
     <!-- the first hint: the post-game scoreboard, without team or player names. Filled by scripts.js -->
     <section id="poststats" class="poststats" hidden></section>
-
-    <div id="guess-history" class="guess-history"></div>
 
     <!-- end of game screen, shown in place on the same page -->
     <section id="result" class="result" hidden>

@@ -523,10 +523,26 @@ img.two.phase-gap {
     text-align: center;
 }
 
+/* one circle per attempt: green while unused, red once that guess was wrong */
 .attempts {
-    display: block;
-    text-align: center;
-    font-size: 20px;
+    display: flex;
+    justify-content: center;
+    gap: 10px;
+    margin: 4px 0;
+}
+
+.attempt-dot {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: #22c55e;
+    box-shadow: 0 0 6px rgba(34, 197, 94, 0.5);
+    transition: background 0.3s ease, box-shadow 0.3s ease;
+}
+
+.attempt-dot.used {
+    background: #ef4444;
+    box-shadow: 0 0 6px rgba(239, 68, 68, 0.5);
 }
 
 .guess-history {
@@ -694,10 +710,11 @@ img.two.phase-gap {
     background: #ef4444;
 }
 
-/* hint 2: nationality and debut year, in the bottom corner opposite the player name */
+/* hint 2: nationality and debut year, in the top corner diagonally opposite the player name
+   (the role tag takes the other top corner), so long names never run into it */
 .player-info {
     position: absolute;
-    bottom: 8px;
+    top: 6px;
     display: flex;
     align-items: center;
     gap: 6px;
