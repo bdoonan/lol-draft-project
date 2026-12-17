@@ -67,7 +67,9 @@ def app(tmp_path):
             hintdata.save_players(conn, gid, hintdata.match_players(PLAYER_ROWS, swapped=False))
         for table in ('blueTeam', 'redTeam'):
             for i in range(4):
-                conn.execute('INSERT INTO playerInfo VALUES (?, ?, ?)', (f'{table}Player{gid}x{i}', 'South Korea', 2013))
+                #every jungler is a dual national
+                country = 'United States,Poland' if i == 1 else 'South Korea'
+                conn.execute('INSERT INTO playerInfo VALUES (?, ?, ?)', (f'{table}Player{gid}x{i}', country, 2013))
     conn.commit()
     conn.close()
     return create_app({'TESTING': True, 'SECRET_KEY': 'test', 'DATABASE': str(path), 'FORCE_DAY': DAY})
@@ -336,8 +338,10 @@ def test_hints_unlock_in_tiers(client, app):
     client.post('/api/lec/guess', json={'year': wrong[2]})
     r = client.post('/api/lec/hint', json={})
     assert set(r.json['hints']) == {'stats', 'roster'} and 'TeamPlayer' not in str(r.json['hints'])
-    assert r.json['hints']['roster']['blue'][0] == {'country': 'South Korea', 'flag': 'kr', 'debut': 2013}
-    assert r.json['hints']['roster']['red'][4] == {'country': None, 'flag': None, 'debut': None}
+    assert r.json['hints']['roster']['blue'][0] == {'countries': [{'name': 'South Korea', 'flag': 'kr'}], 'debut': 2013}
+    assert r.json['hints']['roster']['blue'][1]['countries'] == [{'name': 'United States', 'flag': 'us'},
+                                                                  {'name': 'Poland', 'flag': 'pl'}]
+    assert r.json['hints']['roster']['red'][4] == {'countries': [], 'debut': None}
     #hint 3: one player per side
     client.post('/api/lec/guess', json={'year': wrong[3]})
     r = client.post('/api/lec/hint', json={})

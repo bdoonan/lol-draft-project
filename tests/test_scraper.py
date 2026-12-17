@@ -62,6 +62,15 @@ def test_respell_keeps_the_database_spelling():
     assert game['blue_row'][11] == 'Lucid' and game['red_row'][10:] == ['Kiin', 'Canyon', 'Chovy', 'Ruler', 'Duro']
 
 
+def test_nationalities_not_birthplace():
+    from flaskr.hintdata import nationalities
+    #Dhokla was born in India but plays as an American, Busio holds two passports
+    assert nationalities({'country': 'India', 'nationality': 'United States'}) == 'United States'
+    assert nationalities({'country': 'United States', 'nationality': 'United States,Poland'}) == 'United States,Poland'
+    assert nationalities({'country': 'South Korea', 'nationality': ''}) == 'South Korea'
+    assert nationalities({'country': '', 'nationality': ''}) is None
+
+
 def test_hint_stats_rows():
     from flaskr import hintdata
     row = {'len': '31:04', 'win': '1', 'kills1': '21', 'kills2': '4', 'gold1': '60508', 'gold2': '50130.0',

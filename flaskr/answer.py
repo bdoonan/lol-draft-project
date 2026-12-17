@@ -290,11 +290,12 @@ def stats_hint(game):
 
 
 def roster_hint(game):
-    """every player's nationality and debut year, in role order"""
+    """every player's nationalities (several for dual nationals) and debut year, in role order"""
     info = db.player_info([p for s in SIDES for p in game[s]['players']])
     def player(name):
         country, debut = info.get(name, (None, None))
-        return {'country': country, 'flag': flag_code(country), 'debut': debut}
+        countries = [c for c in (country or '').split(',') if c]
+        return {'countries': [{'name': c, 'flag': flag_code(c)} for c in countries], 'debut': debut}
     return {s: [player(p) for p in game[s]['players']] for s in SIDES}
 
 

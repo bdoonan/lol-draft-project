@@ -1,7 +1,7 @@
 #fills the data behind the hints from leaguepedia's cargo api:
 #  gameStats   - each game's post-game team totals (length, winner, kills, gold, towers, dragons, barons, ...)
 #  playerStats - each player's line on the post-game screen (k/d/a, gold, cs, damage, vision, items)
-#  playerInfo  - each player's nationality and debut year (first top-league split, see TIER1_LEAGUES)
+#  playerInfo  - each player's nationalities (',' separated) and debut year (first top-league split, see TIER1_LEAGUES)
 #run from the project root after scraping (the scraper also runs it for the games it adds):
 #  python -m flaskr.hintdata            fill whatever is missing
 #  python -m flaskr.hintdata --refresh  look every player up again (e.g. after leaguepedia fixes a country)
@@ -48,7 +48,14 @@ TIER1_LEAGUES = (
     'Copa Latinoamérica Sur', 'Copa Latinoamérica Norte',
     'World Championship', 'Mid-Season Invitational', 'First Stand',
 )
-TIER1_WHERE = '(' + ' OR '.join(f'T.League="{league}"' for league in TIER1_LEAGUES) + ') AND T.IsQualifier="0"'
+#players leaguepedia has no nationality for, filled in by hand. only used when leaguepedia has nothing
+MANUAL_NATIONALITIES = {
+    'BAKA': 'Vietnam',
+    'Doran (Choi Hyeon-joon)': 'South Korea',
+    'Taeyoon': 'South Korea',
+    'Inori': 'Canada',
+}
+TIER1_WHERE ='(' + ' OR '.join(f'T.League="{league}"' for league in TIER1_LEAGUES) + ') AND T.IsQualifier="0"'
 
 
 def create_tables(conn):
@@ -194,6 +201,14 @@ def _or(field, values):
     return ' OR '.join(f'{field}="{v}"' for v in values)
 
 
+def nationalities(player):
+    """a Players row -> its nationalities, ',' separated ('United States,Poland').
+    leaguepedia's Country is where the player was born (Dhokla: India), Nationality is the passport(s) they hold
+    (Dhokla: United States). Nationality is only filled in when it differs or there are several, else Country is it"""
+    nat = [n.strip() for n in (player.get('nationality') or '').split(',') if n.strip()]
+    return ','.join(nat) or (player.get('country') or '').strip() or None
+
+
 def lookup_players(names):
     """name -> (country, debut year) from leaguepedia, following renames through PlayerRedirects"""
     names = [n for n in names if '"' not in n]
@@ -207,9 +222,9 @@ def lookup_players(names):
     country, debut = {}, {}
     for i in range(0, len(pages), BATCH):
         batch = pages[i:i + BATCH]
-        for r in cargo(tables='Players=P', fields='P.OverviewPage=page,P.Country=country',
+        for r in cargo(tables='Players=P', fields='P.OverviewPage=page,P.Country=country,P.Nationality=nationality',
                        where=_or('P.OverviewPage', batch)):
-            country[r['page'].lower()] = r['country'] or None
+            country[r['page'].lower()] = nationalities(r)
         time.sleep(1)
         #first game in a top league (TIER1_LEAGUES). every name the player has played under counts,
         #so a renamed player keeps their real debut
@@ -241,12 +256,14 @@ def fill_players(conn, refresh=False):
     with conn:
         for name in todo:
             country, debut = found.get(name, (None, None))
+            country = country or MANUAL_NATIONALITIES.get(name)
             #leaguepedia's scoreboards don't go back to everyone's first game, the database itself is a floor
             debut = min(d for d in (debut, first_seen[name]) if d)
             conn.execute('INSERT OR REPLACE INTO playerInfo(name, country, debut) VALUES (?, ?, ?)',
                          (name, country, debut))
-    no_country = [n for n in todo if not found.get(n, (None,))[0]]
-    print(f'players: filled {len(todo)}, {len(no_country)} without a country on leaguepedia')
+    no_country = [n for n in todo if not found.get(n, (None,))[0] and n not in MANUAL_NATIONALITIES]
+    print(f'players: filled {len(todo)}, {len(no_country)} without a nationality '
+          '(add them to MANUAL_NATIONALITIES in hintdata.py)')
     for name in no_country:
         print('  ' + name)
     return len(todo)

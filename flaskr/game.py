@@ -90,7 +90,7 @@ COUNTRY_CODES = {
     'Belarus': 'by', 'Kazakhstan': 'kz', 'Indonesia': 'id', 'Cyprus': 'cy', 'Morocco': 'ma', 'Tunisia': 'tn',
     'Algeria': 'dz', 'Egypt': 'eg', 'Lebanon': 'lb', 'Venezuela': 've', 'Ecuador': 'ec', 'Paraguay': 'py',
     'Bolivia': 'bo', 'Costa Rica': 'cr', 'Dominican Republic': 'do', 'Puerto Rico': 'pr', 'Malta': 'mt',
-    'Syria': 'sy', 'Iraq': 'iq', 'India': 'in', 'Albania': 'al','Moldova': 'md', 'Montenegro': 'me', 'Kosovo': 'xk', 'Georgia': 'ge', 'Mongolia': 'mn',
+    'Syria': 'sy', 'Iraq': 'iq', 'Iran': 'ir', 'India': 'in', 'Albania': 'al','Moldova': 'md', 'Montenegro': 'me', 'Kosovo': 'xk', 'Georgia': 'ge', 'Mongolia': 'mn',
 }
 
 

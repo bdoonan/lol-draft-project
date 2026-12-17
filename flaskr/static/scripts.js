@@ -343,18 +343,21 @@
 
   function showPlayerInfo(side, index, player) {
     const box = $(side + '-info-' + index);
-    const parts = [];
-    if (player.flag) {
+    //a flag for each nationality, dual nationals get both
+    const countries = player.countries || [];
+    const parts = countries.filter(c => c.flag).map(c => {
       const img = document.createElement('img');
       img.className = 'flag';
-      img.src = 'https://flagcdn.com/w40/' + player.flag + '.png';
+      img.src = 'https://flagcdn.com/w40/' + c.flag + '.png';
       img.alt = '';
+      img.title = c.name;
       img.onerror = () => img.remove();
-      parts.push(img);
-    }
-    parts.push(el('span', '', (player.country || 'Unknown') + ' · ' + (player.debut ? 'Debut ' + player.debut : 'Debut ?')));
+      return img;
+    });
+    const names = countries.map(c => c.name).join(' / ') || 'Unknown';
+    parts.push(el('span', '', names + ' · ' + (player.debut ? 'Debut ' + player.debut : 'Debut ?')));
     box.replaceChildren(...parts);
-    box.title = (player.country || 'Unknown nationality') + ', first pro game in ' + (player.debut || '?');
+    box.title = (countries.length ? names : 'Unknown nationality') + ', first top-league split in ' + (player.debut || '?');
     box.hidden = false;
   }
 
