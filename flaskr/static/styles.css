@@ -1034,6 +1034,40 @@ img.two.phase-gap {
     }
 }
 
+/* phones: everything fits the screen width, so nothing pans sideways (that also pushed the instructions popup's
+   close button off screen) */
+@media (max-width: 700px) {
+    .fullpage {
+        padding: 6px;
+    }
+    .guesses {
+        padding: 12px 8px;
+    }
+    img.blue, img.red {
+        width: 100%;
+        height: 110px;
+    }
+    .leftimages > div, .rightimages > div {
+        display: block;
+    }
+    form.select {
+        flex-wrap: wrap;
+        gap: 8px;
+    }
+    /* the picker gets its own full row and submit always sits below it. sharing a row, the picker grew when a
+       long choice was redrawn as the tap on submit took focus away, pushing submit onto the next row mid tap */
+    .picker {
+        flex: 1 1 100%;
+        width: auto;
+        min-width: 0;
+    }
+    .side-toggle {
+        flex-basis: 100%;
+        justify-content: center;
+        margin: 0;
+    }
+}
+
 .view-toggle {
     display: flex;
     margin-bottom: 4px;

@@ -14,3 +14,6 @@ instance/
 
 # empty database created when a script is run from inside flaskr/, the real one is test.db in the project root
 flaskr/test.db
+
+# database backups made before big data changes (test.db.bak-before-...), local only
+test.db.bak-*
