@@ -16,6 +16,9 @@ def create_app(test_config=None):
         GOATCOUNTER_CODE=os.environ.get('GOATCOUNTER_CODE'),
         #game progress only matters for one day, two covers any time zone
         PERMANENT_SESSION_LIFETIME=timedelta(days=2),
+        #only send the cookie back when the game changed. by default flask re-sends it on every request, so a request
+        #that changed nothing (a refused hint, a page view) could overwrite a guess sent at the same time
+        SESSION_REFRESH_EACH_REQUEST=False,
     )
     if test_config is None:
         app.config.from_pyfile('config.py', silent=True)

@@ -237,6 +237,14 @@ def test_win_flow_lock_and_other_games_untouched(client, app):
     assert 'Won in 3' in home and 'In progress' in home
 
 
+def test_requests_that_change_nothing_dont_resend_the_cookie(client, app):
+    client.post('/api/lck/guess', json={'year': answer(app, 'lck')['year']})
+    #a refused hint and a page view mustn't send a cookie back: one sent alongside a guess would undo the guess
+    r = client.post('/api/lck/hint', json={})
+    assert r.status_code == 403 and 'Set-Cookie' not in r.headers
+    assert 'Set-Cookie' not in client.get('/play/lck').headers
+
+
 def test_junk_request_bodies_are_rejected_not_crashing(client):
     for body in ['"text"', '[1, 2]', '42', 'null', 'not json', '{"team": {}, "side": []}', '{"year": [2015]}',
                  '{"day": [1]}', '{"event": {"a": 1}}']:

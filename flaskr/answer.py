@@ -223,7 +223,10 @@ def get_slug_or_404(slug):
 #guesses are stored raw (a year int, or ['event', tournament] / ['blue', team] / ['red', team])
 #and scored when sent, which keeps the cookie under 4KB
 def load_games():
-    session.pop('game', None)  # the single game state from the first version
+    #the single game state from the first version. only touched when it's there: popping marks the session as changed,
+    #which re-sends the cookie, and a request that changed nothing could then undo one sent at the same time
+    if 'game' in session:
+        session.pop('game')
     day = today().isoformat()
     games = session.get('games')
     if not games or games.get('day') != day:

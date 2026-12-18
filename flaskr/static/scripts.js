@@ -64,7 +64,17 @@
   }
 
   //---------- server calls ----------
-  async function post(url, body) {
+  //one request at a time: the game is kept in the session cookie, so two requests sent together (a hint click and a
+  //guess, a double tap) would both start from the old cookie and the last answer would undo the other one,
+  //and their answers could come back in the wrong order
+  let queue = Promise.resolve();
+  function post(url, body) {
+    const run = queue.then(() => send(url, body));
+    queue = run.catch(() => {});
+    return run;
+  }
+
+  async function send(url, body) {
     const res = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

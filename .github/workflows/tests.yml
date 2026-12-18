@@ -1,0 +1,23 @@
+# runs the test suite on every push and pull request, the result shows as a tick or cross on the commit / PR.
+# 3.11 is what PythonAnywhere runs (see DEPLOY.md), 3.14 is the local version
+name: tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.14"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+      - run: pip install -r requirements.txt pytest
+      - run: python -m pytest tests -q
