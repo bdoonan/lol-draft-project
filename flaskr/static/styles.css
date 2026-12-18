@@ -1085,6 +1085,20 @@ img.two.phase-gap {
     color: #9ca3af;
 }
 
+.side-toggle {
+    margin: 0 8px 0 0;
+}
+
+.side-toggle button[data-side="blue"].active {
+    background: #3b82f6;
+    border-color: #00d4ff;
+}
+
+.side-toggle button[data-side="red"].active {
+    background: #ef4444;
+    border-color: #ff4444;
+}
+
 .side-blue .ts-control, .side-blue select {
     border-color: #00d4ff !important;
 }

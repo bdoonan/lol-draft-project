@@ -10,6 +10,14 @@
   const $ = id => document.getElementById(id);
 
   let state, yearPicker, eventPicker, teamPicker, chart, countdownTimer;
+  //'team': neither side found yet and the player chooses the side, 'blue' / 'red': only that side is left
+  const TEAM_STAGES = ['team', 'blue', 'red'];
+  let chosenSide = 'blue';
+
+  //the side the next team guess is for
+  function guessSide() {
+    return state.stage === 'team' ? chosenSide : state.stage;
+  }
 
   //localStorage can throw in private windows or with blocked site data
   function storage() {
@@ -85,10 +93,11 @@
       const event = eventPicker.value();
       if (!event) return setStatus('Pick the event first.');
       body = { event: event };
-    } else if (state.stage === 'blue' || state.stage === 'red') {
+    } else if (TEAM_STAGES.includes(state.stage)) {
+      const side = guessSide();
       const team = teamPicker.value();
-      if (!team) return setStatus('Pick the ' + state.stage + ' side team first.');
-      body = { team: team };
+      if (!team) return setStatus('Pick the ' + side + ' side team first.');
+      body = { team: team, side: side };
     } else {
       return;
     }
@@ -152,12 +161,13 @@
   //---------- drawing ----------
   function render() {
     const finished = state.stage === 'won' || state.stage === 'lost';
-    const teamStage = state.stage === 'blue' || state.stage === 'red';
+    const teamStage = TEAM_STAGES.includes(state.stage);
     let header = state.name + ' · ' + (state.year || '?');
     if (state.event) header += ' · ' + state.event;
-    if (state.blueTeam) header += ' · ' + state.blueTeam + ' vs ?';
+    if (state.blueTeam || state.redTeam) header += ' · ' + (state.blueTeam || '?') + ' vs ' + (state.redTeam || '?');
     $('tourney-name').textContent = finished ? pretty(state.result.tournament) : header;
     if (state.blueTeam) showTeam('blue', state.blueTeam, state.blueLogo);
+    if (state.redTeam) showTeam('red', state.redTeam, state.redLogo);
     renderAttempts();
     $('year-picker').hidden = state.stage !== 'year';
     $('event-picker').hidden = state.stage !== 'event';
@@ -169,17 +179,22 @@
       const triedEvents = new Set(state.guesses.filter(g => g.kind === 'event').map(g => g.cells[0].text));
       eventPicker.setOptions(state.events.filter(e => !triedEvents.has(e.text)));
     }
-    if (teamStage) {
-      //options are that tournament's teams, minus the confirmed blue team and anything already guessed for this side
-      const tried = new Set(state.guesses.filter(g => g.kind === state.stage).map(g => g.cells[0].text));
-      teamPicker.setOptions(state.teams.filter(t => t !== state.blueTeam && !tried.has(t)));
-      teamPicker.setPlaceholder(state.stage === 'blue' ? 'Blue side team' : 'Red side team');
-      $('team-picker').className = 'picker side-' + state.stage;
-    }
+    $('side-picker').hidden = state.stage !== 'team';
+    if (teamStage) renderTeamPicker();
 
     renderHints(finished);
     renderHistory();
     if (finished) renderResult();
+  }
+
+  //options are that tournament's teams, minus a side already found and anything already guessed for this side
+  function renderTeamPicker() {
+    const side = guessSide();
+    document.querySelectorAll('#side-picker button').forEach(b => b.classList.toggle('active', b.dataset.side === side));
+    const tried = new Set(state.guesses.filter(g => g.kind === side).map(g => g.cells[0].text));
+    teamPicker.setOptions(state.teams.filter(t => t !== state.blueTeam && t !== state.redTeam && !tried.has(t)));
+    teamPicker.setPlaceholder(side === 'blue' ? 'Blue side team' : 'Red side team');
+    $('team-picker').className = 'picker side-' + side;
   }
 
   //one circle per attempt, green until that guess is used up by a wrong answer, then red
@@ -511,11 +526,15 @@
     if (countdownTimer) return;
     const target = Date.parse(nextReset);
     const offset = serverNow ? Date.parse(serverNow) - Date.now() : 0;
+    //only reload when the reset happens while the page is open: a reset time that had already passed when the
+    //page loaded (shouldn't happen, but e.g. FORCE_DAY set to a past day) would otherwise reload forever
+    const resetAhead = target > Date.now() + offset;
     const tick = () => {
       const left = target - (Date.now() + offset);
       if (left <= 0) {
         clearInterval(countdownTimer);
-        window.location.reload();
+        if (resetAhead) window.location.reload();
+        else $('countdown').textContent = '';
         return;
       }
       const s = Math.floor(left / 1000);
@@ -532,6 +551,7 @@
   function reloadWhenStale(nextReset, serverNow) {
     const target = Date.parse(nextReset);
     const offset = serverNow ? Date.parse(serverNow) - Date.now() : 0;
+    if (target <= Date.now() + offset) return;  // already past when loaded, see startCountdown
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible' && Date.now() + offset >= target) window.location.reload();
     });
@@ -639,6 +659,9 @@
     return;
   }
   state = JSON.parse(stateEl.textContent);
+  //keep guessing the side the player last guessed for
+  const lastTeamGuess = state.guesses.filter(g => g.kind === 'blue' || g.kind === 'red').pop();
+  if (lastTeamGuess) chosenSide = lastTeamGuess.kind;
   reloadWhenStale(state.nextReset, state.serverNow);
   //the first version kept guess history in sessionStorage, it is all on the server now
   try { window.sessionStorage.clear(); } catch (e) { /* ignore */ }
@@ -648,5 +671,9 @@
   setupBoardView();
   $('guess-form').addEventListener('submit', submitGuess);
   $('hint').addEventListener('click', useHint);
+  document.querySelectorAll('#side-picker button').forEach(b => b.addEventListener('click', () => {
+    chosenSide = b.dataset.side;
+    renderTeamPicker();
+  }));
   render();
 })();

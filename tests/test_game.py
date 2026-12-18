@@ -92,7 +92,7 @@ def win(client, app, slug):
     a = answer(app, slug)
     if client.post(f'/api/{slug}/guess', json={'year': a['year']}).json['stage'] == 'event':
         client.post(f'/api/{slug}/guess', json={'event': a['tournament']})
-    client.post(f'/api/{slug}/guess', json={'team': a['blue']})
+    client.post(f'/api/{slug}/guess', json={'team': a['blue'], 'side': 'blue'})
     return client.post(f'/api/{slug}/guess', json={'team': a['red']})
 
 
@@ -213,14 +213,18 @@ def test_win_flow_lock_and_other_games_untouched(client, app):
     #a team guess is rejected while still on the year stage
     assert client.post('/api/lpl/guess', json={'team': a['blue']}).status_code == 400
     r = client.post('/api/lpl/guess', json={'year': a['year']})
-    assert r.json['stage'] == 'blue' and r.json['year'] == a['year'] and 'blueTeam' not in r.json
+    assert r.json['stage'] == 'team' and r.json['year'] == a['year'] and 'blueTeam' not in r.json
     assert all(t.startswith(f'LPL{a["year"]}') for t in r.json['teams'])
+    #before a side is found the guess has to say which side it's for
+    assert client.post('/api/lpl/guess', json={'team': a['blue']}).status_code == 400
+    assert client.post('/api/lpl/guess', json={'team': a['blue'], 'side': 'green'}).status_code == 400
     #the red team guessed for blue is yellow and costs an attempt
-    r = client.post('/api/lpl/guess', json={'team': a['red']})
+    r = client.post('/api/lpl/guess', json={'team': a['red'], 'side': 'blue'})
     assert r.json['guesses'][-1] == {'kind': 'blue', 'cells': [{'text': a['red'], 'result': 'inbetween'}]}
-    assert r.json['stage'] == 'blue' and r.json['attemptsLeft'] == 3
-    r = client.post('/api/lpl/guess', json={'team': a['blue']})
+    assert r.json['stage'] == 'team' and r.json['attemptsLeft'] == 3
+    r = client.post('/api/lpl/guess', json={'team': a['blue'], 'side': 'blue'})
     assert r.json['stage'] == 'red' and r.json['blueTeam'] == a['blue'] and r.json['attemptsLeft'] == 3
+    assert 'redTeam' not in r.json
     #the blue team can't be guessed again for red
     assert client.post('/api/lpl/guess', json={'team': a['blue']}).status_code == 400
     r = client.post('/api/lpl/guess', json={'team': a['red']})
@@ -228,9 +232,40 @@ def test_win_flow_lock_and_other_games_untouched(client, app):
     assert r.json['result']['tournament'] == a['tournament']
     assert client.post('/api/lpl/guess', json={'year': a['year']}).status_code == 409
     #the other games are still open
-    assert client.post('/api/lec/guess', json={'year': answer(app, 'lec')['year']}).json['stage'] == 'blue'
+    assert client.post('/api/lec/guess', json={'year': answer(app, 'lec')['year']}).json['stage'] == 'team'
     home = client.get('/').get_data(as_text=True)
     assert 'Won in 3' in home and 'In progress' in home
+
+
+def test_junk_request_bodies_are_rejected_not_crashing(client):
+    for body in ['"text"', '[1, 2]', '42', 'null', 'not json', '{"team": {}, "side": []}', '{"year": [2015]}',
+                 '{"day": [1]}', '{"event": {"a": 1}}']:
+        for endpoint in ('guess', 'hint'):
+            r = client.post(f'/api/lck/{endpoint}', data=body, content_type='application/json')
+            assert r.status_code < 500, (endpoint, body, r.status_code)
+
+
+def test_red_side_first(client, app):
+    a = answer(app, 'lpl')
+    client.post('/api/lpl/guess', json={'year': a['year']})
+    r = client.post('/api/lpl/guess', json={'team': a['red'], 'side': 'red'})
+    #the rest of the guesses are for blue, whatever side the request says
+    assert r.json['stage'] == 'blue' and r.json['redTeam'] == a['red'] and 'blueTeam' not in r.json
+    assert r.json['redLogo'] is None
+    assert client.post('/api/lpl/guess', json={'team': a['red'], 'side': 'red'}).status_code == 400
+    r = client.post('/api/lpl/guess', json={'team': a['blue'], 'side': 'red'})
+    assert r.json['guesses'][-1]['kind'] == 'blue'
+    assert r.json['stage'] == 'won' and r.json['result']['attempts'] == 1
+
+
+def test_old_blue_stage_session_becomes_team_stage(client, app):
+    a = answer(app, 'lpl')
+    with client.session_transaction() as s:
+        s['games'] = {'day': DAY, 'lpl': {'stage': 'blue', 'guesses': [a['year'], ['blue', 'X']], 'hints': 0},
+                      'lec': {'stage': 'red', 'guesses': [2015, ['blue', 'Y']], 'hints': 0}}
+    assert '"stage": "team"' in client.get('/play/lpl').get_data(as_text=True)
+    #'red' meant the blue side was found, which is still what it means
+    assert '"stage": "red"' in client.get('/play/lec').get_data(as_text=True)
 
 
 def test_invalid_team_guesses(client, app):
@@ -253,11 +288,11 @@ def test_event_step(client, app):
     r = client.post('/api/international/guess', json={'event': wrong})
     assert r.json['guesses'][-1]['cells'][0]['result'] == 'notSame' and r.json['attemptsLeft'] == 4
     r = client.post('/api/international/guess', json={'event': a['tournament']})
-    assert r.json['stage'] == 'blue' and r.json['event'] == a['tournament'][5:]
+    assert r.json['stage'] == 'team' and r.json['event'] == a['tournament'][5:]
     #teams are narrowed to that one tournament
     assert len(r.json['teams']) == 3 and a['blue'] in r.json['teams']
     #the worlds tab only has one event per year, so it goes straight to the teams
-    assert client.post('/api/worlds/guess', json={'year': answer(app, 'worlds')['year']}).json['stage'] == 'blue'
+    assert client.post('/api/worlds/guess', json={'year': answer(app, 'worlds')['year']}).json['stage'] == 'team'
 
 
 def test_international_asks_the_event_in_worlds_only_years(app):
@@ -269,7 +304,7 @@ def test_international_asks_the_event_in_worlds_only_years(app):
         assert views.next_stage('international', 'year', {'year': 2012}) == 'event'
         #the worlds tab still goes straight to the teams
         assert db.tournaments('worlds', 2012) == ['2012 Worlds']
-        assert views.next_stage('worlds', 'year', {'year': 2012}) == 'blue'
+        assert views.next_stage('worlds', 'year', {'year': 2012}) == 'team'
         #region tabs don't get extra options
         assert db.tournaments('lck', 2015) == ['2015 LCK Spring Playoffs', '2015 OGN Summer Playoffs']
 
@@ -284,8 +319,8 @@ def test_loss_spread_across_steps(client, app):
     client.post('/api/lcs/guess', json={'event': wrong_event})
     r = client.post('/api/lcs/guess', json={'event': a['tournament']})
     other = next(t for t in r.json['teams'] if t not in (a['blue'], a['red']))
-    client.post('/api/lcs/guess', json={'team': other})
-    client.post('/api/lcs/guess', json={'team': a['blue']})
+    client.post('/api/lcs/guess', json={'team': other, 'side': 'blue'})
+    client.post('/api/lcs/guess', json={'team': a['blue'], 'side': 'blue'})
     r = client.post('/api/lcs/guess', json={'team': other})
     assert r.json['stage'] == 'lost' and r.json['attemptsLeft'] == 0
 
@@ -414,7 +449,7 @@ def test_logos(client, app, tmp_path, monkeypatch):
     assert home.count('game-card-logo') == 1 and '/static/images/leagues/lck.png' in home
 
     client.post('/api/lpl/guess', json={'year': a['year']})
-    r = client.post('/api/lpl/guess', json={'team': a['blue']})
+    r = client.post('/api/lpl/guess', json={'team': a['blue'], 'side': 'blue'})
     assert r.json['blueLogo'].endswith(f'{team_slug(a["blue"])}.webp')
     r = client.post('/api/lpl/guess', json={'team': a['red']})
     assert r.json['result']['blueLogo'] and r.json['result']['redLogo'] is None
@@ -455,6 +490,50 @@ def test_draft_order_on_the_board(client, app):
     #the jungler was blue's first pick and the top laner their last
     assert 'data-role="1" data-pick="1"' in html and 'data-role="0" data-pick="5"' in html
     assert '>B1<' in html and '>R5<' in html
+
+
+def test_day_turns_over_at_the_visitors_midnight(app, client, monkeypatch):
+    from datetime import datetime, timezone
+    from flaskr import answer as ans
+
+    class Fixed(datetime):  # 20:00 utc on the 17th
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 12, 17, 20, 0, tzinfo=timezone.utc).astimezone(tz)
+    monkeypatch.setattr(ans, 'datetime', Fixed)
+    app.config['FORCE_DAY'] = None
+
+    def day(cookie=None):
+        headers = {'Cookie': f'tzoffset={cookie}'} if cookie is not None else {}
+        with app.test_request_context(headers=headers):
+            return ans.today().isoformat(), ans.next_reset()
+    assert day() == ('2026-12-17', '2026-12-18T00:00:00+00:00')  # no cookie yet: utc
+    assert day(540) == ('2026-12-18', '2026-12-19T00:00:00+09:00')  # Korea is already on the 18th
+    assert day(-300)[0] == '2026-12-17'  # New York, 15:00
+    assert day(99999)[0] == '2026-12-18' and day(-99999)[0] == '2026-12-17'  # clamped to +14h / -12h
+    assert day('abc')[0] == '2026-12-17'
+    #the page tells the browser which offset it was made with, so it only reloads when that's wrong
+    client.set_cookie('tzoffset', '540')
+    assert 'minutes === 540' in client.get('/').get_data(as_text=True)
+
+
+def test_match_in_progress_survives_a_reshuffle(client, app, monkeypatch):
+    from flaskr import answer as ans
+    a = answer(app, 'lck')
+    wrong = next(y for y in YEARS if y != a['year'])
+    client.post('/api/lck/guess', json={'year': wrong})
+    #new games are added mid-day and the rotation now lands on a match from another year
+    with app.test_request_context():
+        other = next(g for g in ans.db.pool('lck') if ans.db.get_game(g)['year'] != a['year'])
+    monkeypatch.setattr(ans, 'todays_id', lambda slug: other)
+    #the started game is still scored against the original match
+    assert client.post('/api/lck/guess', json={'year': a['year']}).json['year'] == a['year']
+    #a game not started yet gets the new pick
+    with client.session_transaction() as s:
+        s['games'] = {'day': s['games']['day']}
+    with app.test_request_context():
+        other_year = ans.db.get_game(other)['year']
+    assert client.post('/api/lck/guess', json={'year': other_year}).json['year'] == other_year
 
 
 def test_three_bans_before_2017(app):

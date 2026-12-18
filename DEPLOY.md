@@ -52,7 +52,7 @@ git add test.db flaskr/static/images && git commit -m "Add <tournament>" && git 
 ```
 Then on PythonAnywhere: `cd ~/lol-draft-project && git pull`, and press **Reload** on the Web tab.
 
-Adding games changes the daily rotation from the next day on, so it is best to update just after midnight UTC.
+Adding games to a league reshuffles that league's daily rotation as soon as it's live, so you can update at any time of day. Games already started aren't affected, because each player's match is saved with their first guess. Only players who haven't started yet get the new pick, so for the rest of that day two players may get different matches for the same league.
 
 ## Analytics
 
@@ -70,7 +70,7 @@ Ad blockers stop the script for some visitors, so the numbers are a lower bound.
 
 ## Good to know
 
-- **The daily matches change at midnight UTC.** `FORCE_DAY` is only for testing; don't set it on the server.
+- **The daily matches change at each player's local midnight.** The browser sends its UTC offset in a `tzoffset` cookie, clamped to UTC−12 to UTC+14, so nobody can see more than one day ahead. Visitors without it (first page load, cookies off) are on UTC. Players in Asia are on the next day's match hours before the Americas. `FORCE_DAY` is only for testing; don't set it on the server.
 - **Free accounts can only reach allowlisted websites.** If the YouTube check that hides deleted VODs can't connect, the VOD is simply shown as normal.
 - **Static files are cached by browsers for a week.** `styles.css` and `scripts.js` get a `?v=` version from their last-modified time, so code changes reach players right away. If you replace an image under the same name (e.g. a new league logo), returning players may see the old one for a few days. Giving the file a new name avoids that.
 - **If traffic ever spikes,** putting the domain behind Cloudflare's free plan caches the images and static files at the edge, with no change to the app.

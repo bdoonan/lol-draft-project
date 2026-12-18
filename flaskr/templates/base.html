@@ -10,6 +10,22 @@
     <link rel="apple-touch-icon" href="{{ url_for('static', filename='icons/apple-touch-icon.png') }}">
     <link rel="manifest" href="{{ url_for('static', filename='icons/site.webmanifest') }}">
     <meta name="theme-color" content="#16213e">
+    <script>
+      //the daily matches turn over at the visitor's own midnight: tell the server this browser's utc offset
+      //(see utc_offset in answer.py). when this page was made with another offset (first visit, a daylight saving
+      //change, travelling) save it and reload once so the page shows the visitor's day
+      (function () {
+        var minutes = Math.max(-720, Math.min(840, -new Date().getTimezoneOffset()));
+        if (minutes === {{ utc_offset() }}) return;
+        document.cookie = 'tzoffset=' + minutes + '; path=/; max-age=31536000; SameSite=Lax';
+        var flag = 'tzReloaded';
+        try {
+          if (!navigator.cookieEnabled || sessionStorage.getItem(flag) === String(minutes)) return;
+          sessionStorage.setItem(flag, String(minutes));
+        } catch (e) { return; }  // no storage: don't risk a reload loop, the page just stays on utc's day
+        location.reload();
+      })();
+    </script>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Inter">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/tom-select@2.3.1/dist/css/tom-select.css">
     <link rel="stylesheet" href="{{ asset_url('styles.css') }}">
@@ -36,7 +52,7 @@
           <li>Matches come from tier 1 league playoffs, MSIs, and Worlds from 2013-present.</li>
           <li>You get 5 attempts per game. First guess the year: green is correct, the arrow shows if the answer is higher or lower</li>
           <li>Next pick the event from that year, e.g. OGN Winter, Spring or Summer Playoffs, or MSI vs Worlds (skipped on the Worlds tab)</li>
-          <li>Then guess the blue side team, and once that's right, the red side team. Every wrong guess uses an attempt. Green means the right team, yellow means that team played but on the other side, red means wrong team</li>
+          <li>Then guess the teams: choose Blue side or Red side and pick a team. Once you get one side right, the rest of your guesses are for the other side. Every wrong guess uses an attempt. Green means the right team, yellow means that team played but on the other side, red means wrong team</li>
           <li>From 2017 on, picks are shown in the order they were drafted (B1 = blue side's first pick). Use the Draft order / Roles switch to line them up by lane instead</li>
           <li>After 2 wrong guesses the Hint button unlocks the post-game screen with the names hidden (the result, kills, game time, objectives, damage and every champion's item build). Another wrong guess unlocks every player's nationality and debut year, and the next one reveals one player from each team</li>
         </ul>

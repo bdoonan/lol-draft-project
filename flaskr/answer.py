@@ -6,8 +6,8 @@ import urllib.request
 from datetime import date, datetime, time, timedelta, timezone
 from functools import lru_cache
 from flask import (
-    Blueprint, abort, current_app, jsonify, redirect, render_template, request, send_from_directory, session,
-    url_for
+    Blueprint, abort, current_app, has_request_context, jsonify, redirect, render_template, request,
+    send_from_directory, session, url_for
 )
 from . import db
 from .game import (
@@ -20,9 +20,12 @@ bp = Blueprint('answer', __name__)
 
 SIDES = ('blue', 'red')
 FINISHED = ('won', 'lost')
-#year -> event -> blue side team -> red side team, each a separate guess
-#the event step is skipped when the year only has one tournament in the pool (always the case for worlds)
-NEXT_STAGE = {'year': 'event', 'event': 'blue', 'blue': 'red', 'red': 'won'}
+#year -> event -> the two teams, each a separate guess
+#the event step is skipped when the year only has one tournament in the pool (always the case for worlds).
+#'team': neither side found yet, the player picks which side each guess is for.
+#'blue' / 'red': the other side has been found, only this side is left
+NEXT_STAGE = {'year': 'event', 'event': 'team'}
+TEAM_STAGES = ('team',) + SIDES
 #short labels for the role tag on each pick, in the db's column order
 ROLE_NAMES = ('TOP', 'JNG', 'MID', 'BOT', 'SUP')
 FIVE_BANS_FROM = 2017  # the first season with 5 bans per team
@@ -148,13 +151,37 @@ def referrer_policy(response):
 
 
 #---------- daily picks ----------
+#the day turns over at each visitor's own midnight: base.html stores their utc offset (minutes east of utc,
+#e.g. 540 for Korea, -300 for New York) in this cookie. real offsets run from -12h to +14h, so clamping to that
+#keeps everyone within a day of utc: changing your clock can show tomorrow's match early, never one further ahead
+TZ_COOKIE = 'tzoffset'  # also written out in base.html
+MIN_OFFSET, MAX_OFFSET = -12 * 60, 14 * 60
+
+
+@bp.app_template_global()
+def utc_offset():
+    """the visitor's utc offset in minutes, 0 (utc) until their browser has sent it"""
+    if not has_request_context():
+        return 0
+    try:
+        minutes = int(request.cookies.get(TZ_COOKIE, 0))
+    except ValueError:
+        return 0
+    return max(MIN_OFFSET, min(MAX_OFFSET, minutes))
+
+
+def local_zone():
+    return timezone(timedelta(minutes=utc_offset()))
+
+
 def today():
     forced = current_app.config.get('FORCE_DAY')
-    return date.fromisoformat(forced) if forced else datetime.now(timezone.utc).date()
+    return date.fromisoformat(forced) if forced else datetime.now(local_zone()).date()
 
 
 def next_reset():
-    return datetime.combine(today() + timedelta(days=1), time(), timezone.utc).isoformat()
+    """the visitor's next midnight"""
+    return datetime.combine(today() + timedelta(days=1), time(), local_zone()).isoformat()
 
 
 def server_now():
@@ -169,9 +196,18 @@ def todays_id(slug):
     return daily_game_id(db.pool(slug), day, slug, avoid)
 
 
-def answer_summary(slug):
+def match_id(slug, state):
+    """the player's match for today: the one saved in their game once they've started it (so adding games to the
+    database mid-day, which reshuffles the rotation, doesn't swap a game in progress), today's pick otherwise"""
+    saved = state.get('id')
+    if saved is not None and saved in db.pool(slug):
+        return saved
+    return todays_id(slug)
+
+
+def answer_summary(slug, state):
     """just what's needed to score guesses, without loading the whole draft"""
-    _, tournament, blue, red = db.game_row(todays_id(slug))
+    _, tournament, blue, red = db.game_row(match_id(slug, state))
     return {'year': tournament_year(tournament), 'tournament': tournament, 'blue_team': blue, 'red_team': red}
 
 
@@ -182,7 +218,8 @@ def get_slug_or_404(slug):
 
 
 #---------- player state ----------
-#session['games'] = {'day': 'YYYY-MM-DD', '<slug>': {'stage', 'guesses', 'hints' (how many hint tiers are shown)}}
+#session['games'] = {'day': 'YYYY-MM-DD', '<slug>': {'stage', 'guesses', 'hints' (how many hint tiers are shown),
+#                                                     'id' (the match, saved with the first guess, see match_id)}}
 #guesses are stored raw (a year int, or ['event', tournament] / ['blue', team] / ['red', team])
 #and scored when sent, which keeps the cookie under 4KB
 def load_games():
@@ -199,6 +236,12 @@ def load_games():
         #hints used to be a list of the sides whose player was shown, now it's how many hint tiers are shown
         elif slug != 'day' and isinstance(state.get('hints'), list):
             state['hints'] = min(len(state['hints']), MAX_HINTS)
+    #the blue side always used to come first, so an old 'blue' stage means no side was found yet
+    #(now 'blue' means red was found first, which needs a red guess)
+    for slug, state in games.items():
+        if slug != 'day' and state['stage'] == 'blue' and not any(
+                isinstance(g, list) and g[0] == 'red' for g in state['guesses']):
+            state['stage'] = 'team'
     return games
 
 
@@ -222,11 +265,24 @@ def is_correct(guess, answer):
     return value == answer[f'{kind}_team']
 
 
-def next_stage(slug, stage, answer):
+def other_side(side):
+    return 'red' if side == 'blue' else 'blue'
+
+
+def next_stage(slug, stage, answer, side=None):
+    """the stage after a correct guess (side: which side a correct team guess was for)"""
+    if stage in TEAM_STAGES:
+        #the first side found leaves the other one, the second one wins
+        return other_side(side) if stage == 'team' else 'won'
     stage = NEXT_STAGE[stage]
     if stage == 'event' and len(db.tournaments(slug, answer['year'])) < 2:
-        stage = 'blue'
+        stage = 'team'
     return stage
+
+
+def found_sides(state, answer):
+    """the sides whose team has been guessed right"""
+    return {g[0] for g in state['guesses'] if isinstance(g, list) and g[0] in SIDES and is_correct(g, answer)}
 
 
 def misses(state, answer):
@@ -346,9 +402,10 @@ def public_state(slug, state, game):
     if state['stage'] not in ('year', 'event'):
         out['event'] = event_label(game['tournament'])
         out['teams'] = db.tournament_teams(game['tournament'])
-    if state['stage'] not in ('year', 'event', 'blue'):
-        out['blueTeam'] = game['blue_team']
-        out['blueLogo'] = team_logo_url(game['blue_team'])
+    #the sides found so far
+    for side in found_sides(state, game) if state['stage'] not in FINISHED else ():
+        out[f'{side}Team'] = game[f'{side}_team']
+        out[f'{side}Logo'] = team_logo_url(game[f'{side}_team'])
     if state['stage'] in FINISHED:
         out['result'] = {
             'tournament': game['tournament'],
@@ -386,7 +443,7 @@ def home():
     cards = []
     for g in GAMES:
         state = games.get(g['slug']) or new_state()
-        answer = answer_summary(g['slug'])
+        answer = answer_summary(g['slug'], state)
         cards.append({**g, 'stage': state['stage'], 'started': bool(state['guesses']),
                       'logo': league_logo_url(g['slug']),
                       'attemptsLeft': MAX_ATTEMPTS - misses(state, answer),
@@ -397,13 +454,19 @@ def home():
 @bp.route('/play/<slug>')
 def play(slug):
     info = get_slug_or_404(slug)
-    game = db.get_game(todays_id(slug))
     state = load_games().get(slug) or new_state()
+    game = db.get_game(match_id(slug, state))
     return render_template('play.html', game_name=info['name'], draft=draft(game), years=db.years(slug),
                            state=public_state(slug, state, game))
 
 
 #---------- api ----------
+def json_body():
+    """the request's json object, {} for anything else (no body, bad json, or json that isn't an object)"""
+    data = request.get_json(silent=True)
+    return data if isinstance(data, dict) else {}
+
+
 def stale_page(data):
     """the page was loaded before the daily reset: its guess belongs to yesterday's match, so the page
     is told to reload instead (older pages that don't send a day are let through)"""
@@ -416,12 +479,13 @@ def stale_page(data):
 @bp.post('/api/<slug>/guess')
 def guess(slug):
     get_slug_or_404(slug)
-    data = request.get_json(silent=True) or {}
+    data = json_body()
     if stale := stale_page(data):
         return stale
-    game = db.get_game(todays_id(slug))
     games = load_games()
     state = games.setdefault(slug, new_state())
+    game = db.get_game(match_id(slug, state))
+    state['id'] = game['id']  # this is the player's match for the rest of the day
     if state['stage'] in FINISHED:
         return jsonify(error="This game is already finished for today."), 409
 
@@ -438,11 +502,16 @@ def guess(slug):
             return jsonify(error='Pick an event from the list.'), 400
         value = ['event', event]
     else:
-        side, team = state['stage'], data.get('team')
+        #before either side is found the player says which side the guess is for, after that it's the other side
+        side = data.get('side') if state['stage'] == 'team' else state['stage']
+        if side not in SIDES:
+            return jsonify(error='Pick blue or red side.'), 400
+        team = data.get('team')
         if team not in db.tournament_teams(game['tournament']):
             return jsonify(error='Pick a team from the list.'), 400
-        if side == 'red' and team == game['blue_team']:
-            return jsonify(error="That's the blue side team, pick the red side team."), 400
+        other = other_side(side)
+        if other in found_sides(state, game) and team == game[f'{other}_team']:
+            return jsonify(error=f"That's the {other} side team, pick the {side} side team."), 400
         value = [side, team]
 
     if value in state['guesses']:
@@ -450,7 +519,7 @@ def guess(slug):
 
     state['guesses'].append(value)
     if is_correct(value, game):
-        state['stage'] = next_stage(slug, state['stage'], game)
+        state['stage'] = next_stage(slug, state['stage'], game, value[0] if isinstance(value, list) else None)
     elif misses(state, game) >= MAX_ATTEMPTS:
         state['stage'] = 'lost'
     save_games(games)
@@ -460,12 +529,12 @@ def guess(slug):
 @bp.post('/api/<slug>/hint')
 def hint(slug):
     get_slug_or_404(slug)
-    data = request.get_json(silent=True) or {}
+    data = json_body()
     if stale := stale_page(data):
         return stale
-    game = db.get_game(todays_id(slug))
     games = load_games()
     state = games.setdefault(slug, new_state())
+    game = db.get_game(match_id(slug, state))
     if state['stage'] in FINISHED or hints_available(state, game) == 0:
         return jsonify(error=f'The first hint unlocks after {HINT_AFTER} wrong guesses, '
                              'then one more per wrong guess.'), 403
